@@ -8,7 +8,6 @@ runs a small sentence-transformers model locally on the CPU, which is free.
 
 from __future__ import annotations
 
-import logging
 from functools import lru_cache
 from typing import TYPE_CHECKING, Iterable, Protocol
 
@@ -31,11 +30,8 @@ from django.utils.module_loading import import_string
 if TYPE_CHECKING:
     from films.models import Film
 
-logger = logging.getLogger(__name__)
-
 # all-MiniLM-L6-v2 produces 384-dimensional vectors.
 EMBEDDING_DIMENSIONS = 384
-EMBED_BATCH_SIZE = 256
 
 
 class Embedder(Protocol):
@@ -167,20 +163,3 @@ def embed_films(films: Iterable[Film], embedder: Embedder | None = None) -> int:
         update_fields=["embedding", "source_hash", "updated_at"],
     )
     return len(films)
-
-
-def embed_pending_films(batch_size: int = EMBED_BATCH_SIZE) -> int:
-    """
-    Embeds every film that's new or has changed since it was last embedded,
-    a batch at a time, and returns how many were embedded.
-    """
-
-    embedder = get_embedder()
-    total = 0
-    while embedded := embed_films(
-        films_needing_embeddings(embedder.name)[:batch_size], embedder
-    ):
-        total += embedded
-        logger.info("Embedded %d films so far.", total)
-
-    return total
