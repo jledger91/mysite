@@ -24,7 +24,7 @@ or refresh recommendations, see
 | `flows.py`                 | Prefect flow that embeds new or changed films in batches.             |
 | `recommenders/`            | One class per way of finding films: content, people, genre, popular. |
 | `engine.py`                | Blends the recommenders' picks into each user's list.                 |
-| `tasks.py`, `signals.py`   | Celery tasks, and the review signal that queues them.                 |
+| `services.py`, `tasks.py`  | What callers call when ratings change, and the Celery tasks it queues. |
 
 
 ## Film Embeddings
@@ -164,15 +164,24 @@ as watched are never recommended.
 
 ## When Lists Are Refreshed
 
-- **On a review change.** Saving or deleting a review queues
-  `refresh_user_recommendations` for that user, once the transaction commits
-  (`signals.py`).
+- **On a review change.** The review API and admin call
+  `services.queue_refresh`, which queues `refresh_user_recommendations` for
+  that user once the transaction commits.
+- **On a Letterboxd import.** One refresh for the whole import, not one per
+  review.
+- **On watching a film.** `services.film_watched` deletes that film's
+  recommendation at once, so it's never shown again, then queues a refresh
+  to fill the gap.
 - **After embedding.** When the flow embeds any films, it queues
   `refresh_all_recommendations`, which refreshes everyone who has written a
   review.
 - **On request.** `POST /api/recommendations/refresh/`.
 
 Each refresh replaces the user's `Recommendation` rows.
+
+There are no model signals: each write path calls `services` itself, so its
+side effects are visible where it's written. A new way of creating or
+changing reviews must call `queue_refresh` too.
 
 
 ## Adding a Recommender

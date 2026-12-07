@@ -4,6 +4,7 @@ from rest_framework import serializers
 from ext.rest_framework.serializers import DynamicFieldsSerializerMixin
 from films.serializers import FilmSerializer
 from recommendations.models import Recommendation
+from recommendations.services import film_watched
 from users.models import WatchedFilm
 
 
@@ -126,9 +127,11 @@ class AddToWatchedSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         film_id = validated_data.pop("film").get("id")
         user_id = self.context["view"].kwargs.get("pk")
-        watched_film, _ = WatchedFilm.objects.update_or_create(
+        watched_film, created = WatchedFilm.objects.update_or_create(
             film_id=film_id, user_id=user_id, defaults=validated_data
         )
+        if created:
+            film_watched(watched_film.user_id, watched_film.film_id)
         return watched_film
 
 

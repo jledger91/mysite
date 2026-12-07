@@ -18,7 +18,7 @@ import datetime
 import logging
 from typing import NamedTuple
 
-from django.db import close_old_connections
+from django.db.models import F
 from more_itertools import chunked
 from prefect import flow, get_run_logger, task
 from prefect.client.orchestration import get_client
@@ -35,20 +35,17 @@ from prefect.futures import PrefectFuture, wait
 from prefect.task_runners import ThreadPoolTaskRunner
 from requests import HTTPError
 
+from ext.django.db.connections import fresh_connections
+from films.models import Film
 from integrations.tmdb.api_clients import (
     MAX_CHANGES_WINDOW_DAYS,
     MAX_PAGES,
     MAX_RESULTS,
     TmdbApiClient,
 )
-from integrations.tmdb.endpoint_schemas import (
-    TmdbFilmDetail,
-    TmdbGenre,
-    parse_films,
-    upsert_films,
-    upsert_genres,
-)
+from integrations.tmdb.endpoint_schemas import TmdbFilmDetail, TmdbGenre, parse_films
 from integrations.tmdb.filters import EARLIEST_YEAR, DiscoverFilters
+from integrations.tmdb.upserts import upsert_films, upsert_genres
 
 YEARS_PER_PARTITION = 10
 DETAIL_BATCH_SIZE = 100
@@ -162,10 +159,6 @@ def _last_synced_changes_date() -> datetime.date | None:
 def _films_missing_details(min_votes: int, limit: int | None) -> list[int]:
     """TMDB IDs of films never synced from the detail endpoint, most-voted first."""
 
-    from django.db.models import F
-
-    from films.models import Film
-
     films = Film.objects.filter(details_synced_at__isnull=True, tmdb_id__isnull=False)
     if min_votes:
         films = films.filter(vote_count__gte=min_votes)
@@ -175,11 +168,14 @@ def _films_missing_details(min_votes: int, limit: int | None) -> list[int]:
     return list(ids[:limit] if limit else ids)
 
 
-def _raise_if_any_failed(futures: list[PrefectFuture], what: str) -> None:
+def _sum_results(futures: list[PrefectFuture[int]], what: str) -> int:
+    """Waits for every task, raises if any failed, and sums their results."""
+
     wait(futures)
     failed = [f for f in futures if not f.state.is_completed()]
     if failed:
         raise RuntimeError(f"{len(failed)} of {len(futures)} {what} failed.")
+    return sum(f.result() for f in futures)
 
 
 # Tasks -----------------------------------------------------------------------
@@ -191,8 +187,7 @@ def _raise_if_any_failed(futures: list[PrefectFuture], what: str) -> None:
     task_run_name="discover {partition.country} {partition.year_from}-{partition.year_to}",
 )
 def sync_partition(filters: DiscoverFilters, partition: Partition) -> int:
-    close_old_connections()
-    try:
+    with fresh_connections():
         return _sync_date_range(
             TmdbApiClient(),
             filters,
@@ -201,8 +196,6 @@ def sync_partition(filters: DiscoverFilters, partition: Partition) -> int:
             datetime.date(partition.year_to, 12, 31),
             get_run_logger(),
         )
-    finally:
-        close_old_connections()
 
 
 @task(retries=3, retry_delay_seconds=30)
@@ -210,11 +203,8 @@ def sync_genres() -> int:
     """Syncs TMDB's genre list, which films' `genre_ids` refer to."""
 
     genres = [TmdbGenre.model_validate(g) for g in TmdbApiClient().get_genres()]
-    close_old_connections()
-    try:
+    with fresh_connections():
         return upsert_genres(genres)
-    finally:
-        close_old_connections()
 
 
 @task(retries=3, retry_delay_seconds=30)
@@ -251,11 +241,8 @@ def sync_film_details(tmdb_ids: list[int]) -> int:
         film for film in parse_films(results, schema=TmdbFilmDetail) if not film.adult
     ]
 
-    close_old_connections()
-    try:
+    with fresh_connections():
         return upsert_films(films)
-    finally:
-        close_old_connections()
 
 
 # Flows -----------------------------------------------------------------------
@@ -287,7 +274,7 @@ def discover_films(
     filters = DiscoverFilters(
         countries=countries,
         year_from=year_from,
-        year_to=year_to or datetime.date.today().year,
+        year_to=year_to or _today().year,
         original_language=original_language,
         genres=genres,
     )
@@ -296,9 +283,7 @@ def discover_films(
     get_run_logger().info(f"Syncing {len(partitions)} partitions with {filters!r}")
 
     futures = [sync_partition.submit(filters, partition) for partition in partitions]
-    _raise_if_any_failed(futures, "partitions")
-
-    total = sum(f.result() for f in futures)
+    total = _sum_results(futures, "partitions")
     get_run_logger().info(f"Synced {total} films.")
     return total
 
@@ -335,9 +320,7 @@ def sync_changes(
     futures = [
         sync_film_details.submit(batch) for batch in chunked(ids, DETAIL_BATCH_SIZE)
     ]
-    _raise_if_any_failed(futures, "detail batches")
-
-    total = sum(f.result() for f in futures)
+    total = _sum_results(futures, "detail batches")
     logger.info(f"Synced {total} films.")
     return total
 
@@ -364,8 +347,6 @@ def backfill_details(min_votes: int = 0, limit: int | None = None) -> int:
     futures = [
         sync_film_details.submit(batch) for batch in chunked(ids, DETAIL_BATCH_SIZE)
     ]
-    _raise_if_any_failed(futures, "detail batches")
-
-    total = sum(f.result() for f in futures)
+    total = _sum_results(futures, "detail batches")
     logger.info(f"Synced details for {total} films.")
     return total
