@@ -10,6 +10,10 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AlterModelOptions(
+            name="review",
+            options={"ordering": ("-id",)},
+        ),
         migrations.AlterField(
             model_name="review",
             name="review",

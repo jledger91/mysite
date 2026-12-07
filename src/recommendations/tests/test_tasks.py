@@ -1,3 +1,5 @@
+from unittest import mock
+
 import pytest
 from django.core.management import call_command
 
@@ -87,11 +89,27 @@ def test_nightly_embeds_new_films_then_refreshes(catalogue):
 
 
 @pytest.mark.django_db
-def test_embed_films_command(capsys):
+def test_embed_films_command_queues_embedding_on_the_embeddings_worker(capsys):
     FilmFactory(poster=None)
+
+    with mock.patch.object(
+        tasks.embed_films, "apply_async", wraps=tasks.embed_films.apply_async
+    ) as apply_async:
+        call_command("embed_films")
+
+    assert apply_async.call_count == 1
+    assert tasks.embed_films.queue == "embeddings"
+    assert FilmEmbedding.objects.count() == 1
+    assert "Queued embedding (task " in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+def test_embed_films_command_can_refresh_afterwards(catalogue, capsys):
+    user = UserFactory()
+    ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
+    user.recommendations.all().delete()
 
     call_command("embed_films", "--refresh")
 
-    out = capsys.readouterr().out
-    assert "Embedded 1 films." in out
-    assert "Queued refreshes for 0 users." in out
+    assert ids(catalogue["space"][1:]) <= recommended_ids(user)
+    assert "then a refresh of every reviewer's list" in capsys.readouterr().out
