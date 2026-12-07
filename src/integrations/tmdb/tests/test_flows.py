@@ -7,7 +7,6 @@ from requests import HTTPError
 from films.models import Film
 from integrations.tmdb import flows
 from integrations.tmdb.filters import DiscoverFilters
-from integrations.tmdb.models import TmdbSyncState
 
 PAGE_SIZE = 20
 
@@ -34,6 +33,7 @@ class FakeTmdbApiClient:
 
     films: list[dict] = []
     changed_ids: list[int] = []
+    changes_windows: list[tuple[datetime.date, datetime.date]] = []
 
     def discover_page(self, params, page=1):
         gte = datetime.date.fromisoformat(params["primary_release_date.gte"])
@@ -53,6 +53,7 @@ class FakeTmdbApiClient:
         }
 
     def get_changes(self, start_date, end_date):
+        self.changes_windows.append((start_date, end_date))
         yield from self.changed_ids
 
     def get_film_detail(self, tmdb_id):
@@ -66,6 +67,7 @@ class FakeTmdbApiClient:
 def tmdb():
     FakeTmdbApiClient.films = []
     FakeTmdbApiClient.changed_ids = []
+    FakeTmdbApiClient.changes_windows = []
     with mock.patch.object(flows, "TmdbApiClient", FakeTmdbApiClient):
         yield FakeTmdbApiClient
 
@@ -129,7 +131,7 @@ def test_discover_films_updates_existing_films(tmdb):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_sync_changes_upserts_details_and_advances_cursor(tmdb):
+def test_sync_changes_upserts_details(tmdb):
     tmdb.films = [
         _film(1, datetime.date(2020, 1, 1)),
         _film(2, datetime.date(2021, 1, 1)),
@@ -141,16 +143,33 @@ def test_sync_changes_upserts_details_and_advances_cursor(tmdb):
     )
 
     assert total == 2
-    film = Film.objects.get(tmdb_id=1)
-    assert film.duration == datetime.timedelta(minutes=90)
-    assert TmdbSyncState.objects.get(key=TmdbSyncState.CHANGES).last_synced_date == (
-        datetime.date(2026, 12, 5)
-    )
+    assert Film.objects.get(tmdb_id=1).duration == datetime.timedelta(minutes=90)
 
-    # A backfill over an earlier window doesn't rewind the cursor.
+
+@pytest.mark.django_db(transaction=True)
+def test_sync_changes_resumes_from_prefect_run_history(tmdb):
     flows.sync_changes(
-        start_date=datetime.date(2026, 11, 1), end_date=datetime.date(2026, 11, 2)
+        start_date=datetime.date(2030, 1, 1), end_date=datetime.date(2030, 1, 10)
     )
-    assert TmdbSyncState.objects.get(key=TmdbSyncState.CHANGES).last_synced_date == (
-        datetime.date(2026, 12, 5)
+    # A later backfill of an older window doesn't rewind the cursor.
+    flows.sync_changes(
+        start_date=datetime.date(2029, 6, 1), end_date=datetime.date(2029, 6, 2)
     )
+    tmdb.changes_windows.clear()
+
+    with mock.patch.object(flows, "_today", return_value=datetime.date(2030, 1, 12)):
+        flows.sync_changes()
+
+    assert tmdb.changes_windows == [
+        (datetime.date(2030, 1, 10), datetime.date(2030, 1, 12))
+    ]
+
+
+def test_sync_changes_windows_are_at_most_14_days(tmdb):
+    flows.collect_changed_ids.fn(datetime.date(2026, 1, 1), datetime.date(2026, 1, 31))
+
+    assert tmdb.changes_windows == [
+        (datetime.date(2026, 1, 1), datetime.date(2026, 1, 14)),
+        (datetime.date(2026, 1, 15), datetime.date(2026, 1, 28)),
+        (datetime.date(2026, 1, 29), datetime.date(2026, 1, 31)),
+    ]

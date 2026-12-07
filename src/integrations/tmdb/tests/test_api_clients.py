@@ -33,7 +33,9 @@ def test_pagination_stops_at_total_pages():
     with mock.patch.object(
         client.session, "request", side_effect=_paginated(3)
     ) as request:
-        pages = list(client.discover({}))
+        pages = list(
+            client.exhaust_paginated_endpoint("GET", "/discover/movie", params={})
+        )
 
     assert len(pages) == 3
     assert [c.kwargs["params"]["page"] for c in request.call_args_list] == [1, 2, 3]
@@ -44,7 +46,9 @@ def test_pagination_with_no_results_requests_one_page():
     with mock.patch.object(
         client.session, "request", side_effect=_paginated(0)
     ) as request:
-        pages = list(client.discover({}))
+        pages = list(
+            client.exhaust_paginated_endpoint("GET", "/discover/movie", params={})
+        )
 
     assert len(pages) == 1
     assert request.call_count == 1
@@ -58,7 +62,9 @@ def test_pagination_is_capped_at_tmdb_max_pages():
         ),
         mock.patch("integrations.tmdb.rate_limiter.rate_limited"),
     ):
-        pages = list(client.discover({}))
+        pages = list(
+            client.exhaust_paginated_endpoint("GET", "/discover/movie", params={})
+        )
 
     assert len(pages) == MAX_PAGES
 
