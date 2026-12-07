@@ -18,8 +18,12 @@ from django.contrib.auth.models import User
 from django.db import transaction
 
 from recommendations.models import Recommendation
-from recommendations.recommenders import RECOMMENDERS, Candidate, Recommender
-from reviews.models import Review
+from recommendations.recommenders import (
+    RECOMMENDERS,
+    Candidate,
+    Recommender,
+    UserTaste,
+)
 
 DEFAULT_LIMIT = 20
 # The usual RRF constant: it stops the top few ranks of any one recommender
@@ -37,15 +41,7 @@ class Pick:
     score: float
 
 
-def _seen_film_ids(user: User) -> set[int]:
-    return set(
-        Review.objects.filter(user=user).values_list("film_id", flat=True)
-    ) | set(user.watched_films.values_list("film_id", flat=True))
-
-
-def _blend(
-    recommenders: list[Recommender], user: User, seen: set[int], limit: int
-) -> list[Pick]:
+def _blend(recommenders: list[Recommender], taste: UserTaste, limit: int) -> list[Pick]:
     """
     The top `limit` films by rank fusion. Each keeps the reason and strategy
     of the recommender that contributed most to its score.
@@ -58,8 +54,10 @@ def _blend(
         # Don't trust every recommender to honour `exclude_ids`, or to
         # propose each film once.
         candidates: dict[int, Candidate] = {}
-        for candidate in recommender.recommend(user, seen, limit * POOL_FACTOR):
-            if candidate.film_id not in seen:
+        for candidate in recommender.recommend(
+            taste, set(taste.seen_ids), limit * POOL_FACTOR
+        ):
+            if candidate.film_id not in taste.seen_ids:
                 candidates.setdefault(candidate.film_id, candidate)
 
         for rank, candidate in enumerate(candidates.values(), start=1):
@@ -84,17 +82,15 @@ def generate_recommendations(
     """
 
     recommenders = RECOMMENDERS if recommenders is None else recommenders
-    exclude_ids = _seen_film_ids(user)
+    taste = UserTaste.for_user(user)
 
-    picks = _blend(
-        [r for r in recommenders if not r.fallback], user, exclude_ids, limit
-    )
-    exclude_ids |= {pick.candidate.film_id for pick in picks}
+    picks = _blend([r for r in recommenders if not r.fallback], taste, limit)
+    exclude_ids = set(taste.seen_ids) | {pick.candidate.film_id for pick in picks}
 
     for fallback in (r for r in recommenders if r.fallback):
         if len(picks) >= limit:
             break
-        for candidate in fallback.recommend(user, exclude_ids, limit - len(picks)):
+        for candidate in fallback.recommend(taste, exclude_ids, limit - len(picks)):
             # Filter before counting: a fallback that ignores `exclude_ids`
             # mustn't use up the slots it was offered.
             if len(picks) >= limit:

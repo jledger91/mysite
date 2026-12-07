@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from django.contrib.postgres.search import (
     SearchQuery,
     SearchRank,
@@ -11,8 +13,22 @@ from django.db.models.functions import Coalesce, Ln
 
 SEARCH_EXACT_TITLE_BONUS = 1.0
 # Divisor for ln(1 + votes): ~37k votes (the most-voted films) gives a ~2x
-# boost, 100 votes ~1.5x, none 1x.
-SEARCH_POPULARITY_DAMPING = 10.0
+# boost, 100 votes ~1.5x, none 1x. Shared by search and the recommenders.
+POPULARITY_DAMPING = 10.0
+
+
+def popularity_boost(vote_count: int | None) -> float:
+    """1 for unseen films, rising slowly with the log of TMDB's vote count."""
+
+    return 1.0 + math.log1p(vote_count or 0) / POPULARITY_DAMPING
+
+
+def popularity_boost_expression():
+    """`popularity_boost`, as a database expression over `vote_count`."""
+
+    return Value(1.0) + Ln(
+        Value(1.0) + Coalesce(F("vote_count"), Value(0), output_field=FloatField())
+    ) / Value(POPULARITY_DAMPING)
 
 
 class FilmQuerySet(models.QuerySet):
@@ -52,15 +68,11 @@ class FilmQuerySet(models.QuerySet):
                 output_field=FloatField(),
             )
         )
-        popularity_boost = Value(1.0) + Ln(
-            Value(1.0) + Coalesce(F("vote_count"), Value(0), output_field=FloatField())
-        ) / Value(SEARCH_POPULARITY_DAMPING)
-
         return (
             self.filter(
                 Q(search_vector=search_query) | Q(title__trigram_word_similar=query)
             )
-            .annotate(search_rank=relevance * popularity_boost)
+            .annotate(search_rank=relevance * popularity_boost_expression())
             .order_by(
                 F("search_rank").desc(),
                 F("vote_count").desc(nulls_last=True),

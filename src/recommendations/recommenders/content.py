@@ -3,21 +3,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from django.contrib.auth.models import User
 from django.db import connection, transaction
 from django.db.models import F
 from pgvector.django import CosineDistance
 
 from films.models import Film
+from films.querysets import popularity_boost
 from recommendations.models import FilmEmbedding, Recommendation
 from recommendations.recommenders.base import (
     MAX_RATING,
     Candidate,
     Recommender,
-    popularity_boost,
-    rating_weight,
+    UserTaste,
+    top_reasons,
 )
-from reviews.models import Review
 
 # How many nearest neighbours to fetch before reranking.
 CANDIDATE_POOL = 200
@@ -25,9 +24,6 @@ CANDIDATE_POOL = 200
 # trade relevance for variety, so one liked film doesn't fill the list with
 # its sequels.
 MMR_LAMBDA = 0.75
-# A second rated film is named in a recommendation's reason when it explains
-# at least this share as much of the pick as the first.
-SECOND_REASON_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -48,27 +44,27 @@ class ContentRecommender(Recommender):
     strategy = Recommendation.Strategy.CONTENT
 
     def recommend(
-        self, user: User, exclude_ids: set[int], limit: int
+        self, taste: UserTaste, exclude_ids: set[int], limit: int
     ) -> list[Candidate]:
-        rated = self._rated_films(user)
+        rated = self._rated_films(taste)
         liked = [r for r in rated if r.weight > 0]
         if not liked:
             # Without a positive signal the taste vector only says what to
             # avoid, and "opposite" isn't meaningful in embedding space.
             return []
 
-        taste = sum(r.weight * r.embedding for r in rated)
-        norm = np.linalg.norm(taste)
+        taste_vector = sum(r.weight * r.embedding for r in rated)
+        norm = np.linalg.norm(taste_vector)
         if norm == 0:
             return []
-        taste = taste / norm
+        taste_vector = taste_vector / norm
 
-        pool = self._nearest(taste, exclude_ids)
+        pool = self._nearest(taste_vector, exclude_ids)
         if not pool:
             return []
 
         vectors = np.stack([np.asarray(e.embedding) for e in pool])
-        relevance = (vectors @ taste) * np.array(
+        relevance = (vectors @ taste_vector) * np.array(
             [popularity_boost(e.vote_count) for e in pool]
         )
         chosen = _mmr(vectors, relevance, limit, MMR_LAMBDA)
@@ -86,23 +82,23 @@ class ContentRecommender(Recommender):
             for i in chosen
         ]
 
-    def _rated_films(self, user: User) -> list[RatedFilm]:
-        reviews = (
-            Review.objects.filter(user=user, film__embedding__isnull=False)
-            .select_related("film", "film__embedding")
-            .order_by("pk")
+    def _rated_films(self, taste: UserTaste) -> list[RatedFilm]:
+        embeddings = (
+            FilmEmbedding.objects.filter(film_id__in=taste.ratings)
+            .select_related("film")
+            .order_by("film_id")
         )
         return [
             RatedFilm(
-                film=review.film,
-                rating=review.rating,
-                weight=rating_weight(review.rating),
-                embedding=np.asarray(review.film.embedding.embedding),
+                film=e.film,
+                rating=taste.ratings[e.film_id],
+                weight=taste.weights[e.film_id],
+                embedding=np.asarray(e.embedding),
             )
-            for review in reviews
+            for e in embeddings
         ]
 
-    def _nearest(self, taste: np.ndarray, exclude_ids: set[int]) -> list:
+    def _nearest(self, vector: np.ndarray, exclude_ids: set[int]) -> list:
         with transaction.atomic(), connection.cursor() as cursor:
             # HNSW returns at most `ef_search` rows (default 40), and fewer
             # when rows are filtered out after the scan. Widen the search and
@@ -113,7 +109,7 @@ class ContentRecommender(Recommender):
             return list(
                 FilmEmbedding.objects.exclude(film_id__in=exclude_ids)
                 .annotate(
-                    distance=CosineDistance("embedding", taste),
+                    distance=CosineDistance("embedding", vector),
                     vote_count=F("film__vote_count"),
                 )
                 .order_by("distance")[:CANDIDATE_POOL]
@@ -124,13 +120,7 @@ def _reason(liked: list[RatedFilm], contributions: np.ndarray) -> str:
     """Names the liked film that most explains a pick, and a close second."""
 
     order = np.argsort(contributions)[::-1]
-    named = [liked[order[0]]]
-    if (
-        len(order) > 1
-        and contributions[order[1]] > 0
-        and contributions[order[1]] >= SECOND_REASON_SHARE * contributions[order[0]]
-    ):
-        named.append(liked[order[1]])
+    named = top_reasons([(contributions[i], liked[i]) for i in order[:2]])
 
     return "Because you rated " + " and ".join(
         f"{r.film} {r.rating}/{MAX_RATING}" for r in named

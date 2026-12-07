@@ -124,6 +124,7 @@ taste.
    so the query raises `ef_search` to 200 and turns on `iterative_scan`.
 3. **Rerank.** Each candidate's relevance is its similarity to the taste
    vector, multiplied by a small popularity boost: `1 + ln(1 + votes) / 10`.
+   Film search uses the same boost; both take it from `films.querysets`.
    Maximal marginal relevance (MMR, λ = 0.75) then picks the list one film at
    a time, trading some relevance for variety, so one liked film can't fill
    the list with its sequels.
@@ -177,8 +178,10 @@ Each refresh replaces the user's `Recommendation` rows.
 ## Adding a Recommender
 
 1. Subclass `Recommender` in a new module in `recommenders/` and implement
-   `recommend(user, exclude_ids, limit)`, returning `Candidate`s best first.
-   Return none when there's nothing to go on.
+   `recommend(taste, exclude_ids, limit)`, returning `Candidate`s best first.
+   Return none when there's nothing to go on. `taste` is a `UserTaste`: the
+   user, their ratings and rating weights, and the films they've seen, read
+   once per refresh and shared by every recommender.
 2. Add a member to `Recommendation.Strategy` (and a migration) and set it as
    the class's `strategy`.
 3. Set `weight` if it should count for more or less than 1, or

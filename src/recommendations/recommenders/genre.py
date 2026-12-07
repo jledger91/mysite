@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from django.contrib.auth.models import User
 from django.db.models import Avg
 
 from films.models import Film, Genre
@@ -11,9 +10,8 @@ from recommendations.recommenders.base import (
     MAX_RATING,
     Candidate,
     Recommender,
-    rating_weight,
+    UserTaste,
 )
-from reviews.models import Review
 
 # Neutral ratings added to each genre's tally, so a genre isn't your
 # favourite on the strength of one film: one 10/10 horror gives horror an
@@ -35,9 +33,9 @@ class GenreRecommender(Recommender):
     weight = 0.5
 
     def recommend(
-        self, user: User, exclude_ids: set[int], limit: int
+        self, taste: UserTaste, exclude_ids: set[int], limit: int
     ) -> list[Candidate]:
-        affinity = self._genre_affinity(user)
+        affinity = self._genre_affinity(taste)
         liked = {genre_id for genre_id, a in affinity.items() if a > 0}
         if not liked:
             return []
@@ -72,15 +70,10 @@ class GenreRecommender(Recommender):
             for score, film_id, genre_ids in scored[:limit]
         ]
 
-    def _genre_affinity(self, user: User) -> dict[int, float]:
+    def _genre_affinity(self, taste: UserTaste) -> dict[int, float]:
         """Each genre's rating weight, summed and shrunk towards neutral."""
 
-        weights = {
-            film_id: rating_weight(rating)
-            for film_id, rating in Review.objects.filter(user=user).values_list(
-                "film_id", "rating"
-            )
-        }
+        weights = taste.weights
         totals: dict[int, float] = defaultdict(float)
         counts: dict[int, int] = defaultdict(int)
         for film_id, genre_id in Film.genres.through.objects.filter(

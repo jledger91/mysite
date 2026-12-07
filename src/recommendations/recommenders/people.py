@@ -2,18 +2,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from django.contrib.auth.models import User
-
 from films.models import Credit, Film
+from films.querysets import popularity_boost
 from people.models import Person
 from recommendations.models import Recommendation
 from recommendations.recommenders.base import (
     Candidate,
     Recommender,
-    popularity_boost,
-    rating_weight,
+    UserTaste,
+    top_reasons,
 )
-from reviews.models import Review
 
 Role = Credit.Role
 
@@ -34,9 +32,6 @@ UNBILLED_ORDER = 20
 
 # The people the user likes most whose other films are considered.
 PEOPLE_POOL = 300
-# A second person is named in a recommendation's reason when they explain at
-# least this share as much of the pick as the first.
-SECOND_REASON_SHARE = 0.5
 
 ROLE_PHRASES = {
     Role.ACTOR: "starring",
@@ -69,9 +64,9 @@ class PeopleRecommender(Recommender):
     strategy = Recommendation.Strategy.PEOPLE
 
     def recommend(
-        self, user: User, exclude_ids: set[int], limit: int
+        self, taste: UserTaste, exclude_ids: set[int], limit: int
     ) -> list[Candidate]:
-        affinity = self._person_affinity(user)
+        affinity = self._person_affinity(taste)
         liked = sorted(
             (p for p, a in affinity.items() if a > 0), key=lambda p: -affinity[p]
         )[:PEOPLE_POOL]
@@ -129,18 +124,14 @@ class PeopleRecommender(Recommender):
             for score, film_id in top
         ]
 
-    def _person_affinity(self, user: User) -> dict[int, float]:
-        weights = {
-            film_id: rating_weight(rating)
-            for film_id, rating in Review.objects.filter(user=user).values_list(
-                "film_id", "rating"
-            )
-        }
+    def _person_affinity(self, taste: UserTaste) -> dict[int, float]:
         affinity: dict[int, float] = defaultdict(float)
         for film_id, person_id, role, billing_order in Credit.objects.filter(
-            film_id__in=weights
+            film_id__in=taste.weights
         ).values_list("film_id", "person_id", "role", "billing_order"):
-            affinity[person_id] += weights[film_id] * credit_weight(role, billing_order)
+            affinity[person_id] += taste.weights[film_id] * credit_weight(
+                role, billing_order
+            )
         return affinity
 
 
@@ -151,10 +142,6 @@ def _reason(people: dict[int, tuple[float, str]], names: dict[int, str]) -> str:
         ((value, person_id, role) for person_id, (value, role) in people.items()),
         key=lambda c: (-c[0], names[c[1]]),
     )
-    named = ranked[:1] + [
-        c
-        for c in ranked[1:2]
-        if c[0] > 0 and c[0] >= SECOND_REASON_SHARE * ranked[0][0]
-    ]
-    reason = ", ".join(f"{ROLE_PHRASES[role]} {names[p]}" for _, p, role in named)
+    named = top_reasons([(value, (p, role)) for value, p, role in ranked[:2]])
+    reason = ", ".join(f"{ROLE_PHRASES[role]} {names[p]}" for p, role in named)
     return reason[0].upper() + reason[1:]

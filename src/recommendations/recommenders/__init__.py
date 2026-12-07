@@ -8,7 +8,7 @@ filtering over other users' reviews), subclass `Recommender` in a new module
 here and add it to the list.
 """
 
-from recommendations.recommenders.base import Candidate, Recommender
+from recommendations.recommenders.base import Candidate, Recommender, UserTaste
 from recommendations.recommenders.content import ContentRecommender
 from recommendations.recommenders.genre import GenreRecommender
 from recommendations.recommenders.people import PeopleRecommender
@@ -29,4 +29,5 @@ __all__ = [
     "PeopleRecommender",
     "PopularRecommender",
     "Recommender",
+    "UserTaste",
 ]
