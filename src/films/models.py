@@ -1,5 +1,17 @@
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.db import models
 from django.utils.translation import gettext_lazy as _
+
+from films.querysets import FilmQuerySet
+
+# Titles use the `simple` config, so names aren't stemmed and stop words like
+# "It" or "Us" still match; the synopsis uses `english` for stemming.
+SEARCH_VECTOR = (
+    SearchVector("title", config="simple", weight="A")
+    + SearchVector("original_title", config="simple", weight="A")
+    + SearchVector("synopsis", config="english", weight="C")
+)
 
 
 class Film(models.Model):
@@ -33,6 +45,26 @@ class Film(models.Model):
         blank=True,
     )
     has_synced_with_tmdb = models.BooleanField(default=False, db_default=False)
+    popularity = models.FloatField(null=True, blank=True)
+    vote_average = models.FloatField(null=True, blank=True)
+    vote_count = models.PositiveIntegerField(null=True, blank=True)
+    search_vector = models.GeneratedField(
+        expression=SEARCH_VECTOR,
+        output_field=SearchVectorField(),
+        db_persist=True,
+    )
+
+    objects = FilmQuerySet.as_manager()
+
+    class Meta:
+        indexes = [
+            GinIndex(fields=["search_vector"], name="film_search_vector_gin"),
+            GinIndex(
+                fields=["title"],
+                name="film_title_trgm_gin",
+                opclasses=["gin_trgm_ops"],
+            ),
+        ]
 
     def __str__(self):
         """

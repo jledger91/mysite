@@ -25,6 +25,7 @@ dependencies = [
     "more-itertools>=10.7.0,<11",
     "prefect>=3,<4",
     "prefect-django",
+    "djangorestframework-stubs>=3.18.2",
 ]
 
 [dependency-groups]

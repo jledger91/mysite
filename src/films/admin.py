@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.admin.views.main import ORDER_VAR
 
 from films.models import Film
 
@@ -12,4 +13,28 @@ class FilmAdmin(admin.ModelAdmin):
         "release_date",
         "duration",
         "rating",
+        "vote_count",
+        "popularity",
+        "search_rank",
     )
+    list_filter = ("rating", "has_synced_with_tmdb")
+    # Required for the admin to show its search box; the search itself is
+    # done by `get_search_results`.
+    search_fields = ("title",)
+    search_help_text = (
+        "Searches titles and synopses, tolerating typos, ranked by relevance "
+        'and popularity. Supports "quoted phrases" and -exclusions.'
+    )
+    readonly_fields = ("tmdb_id", "popularity", "vote_average", "vote_count")
+    ordering = ("-release_date", "title")
+
+    def get_search_results(self, request, queryset, search_term):
+        results = queryset.search(search_term)
+        if request.GET.get(ORDER_VAR):
+            results = results.order_by(*queryset.query.order_by)
+        return results, False
+
+    @admin.display(description="Search rank")
+    def search_rank(self, obj):
+        rank = getattr(obj, "search_rank", None)
+        return "-" if rank is None else f"{rank:.3f}"

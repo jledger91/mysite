@@ -7,6 +7,8 @@ class FilmSerializer(serializers.ModelSerializer):
     """Serializer for the Film model."""
 
     average_score = serializers.FloatField(read_only=True)
+    # Only present when the request searched (`?search=`).
+    search_rank = serializers.FloatField(read_only=True)
 
     class Meta:
         model = Film
@@ -19,4 +21,9 @@ class FilmSerializer(serializers.ModelSerializer):
             "synopsis",
             "rating",
             "average_score",
+            "popularity",
+            "vote_average",
+            "vote_count",
+            "search_rank",
         )
+        read_only_fields = ("popularity", "vote_average", "vote_count")

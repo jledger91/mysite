@@ -7,6 +7,10 @@ from films.models import Film
 class FilmFilter(filters.FilterSet):
     """FilterSet for the Film API endpoint."""
 
+    search = filters.CharFilter(
+        method="filter_search",
+        label="Search titles and synopses, ranked by relevance and popularity",
+    )
     title = filters.CharFilter("title", lookup_expr="icontains")
     release_date = filters.DateFilter("release_date", lookup_expr="contains")
     released_before = filters.DateFilter("release_date", lookup_expr="lte")
@@ -67,3 +71,8 @@ class FilmFilter(filters.FilterSet):
             ("-average_score", "average_score_desc"),
         ]
     )
+
+    def filter_search(self, queryset, name, value):
+        # Results come back ranked; an explicit `ordering` param still wins
+        # because the ordering filter is applied afterwards.
+        return queryset.search(value)
