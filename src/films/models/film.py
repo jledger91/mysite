@@ -1,6 +1,7 @@
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from ext.django.db.models import TextChoices
@@ -75,6 +76,9 @@ class Film(models.Model):
                 name="film_title_trgm_gin",
                 opclasses=["gin_trgm_ops"],
             ),
+            # Letterboxd imports match films on title, ignoring case.
+            models.Index(Lower("title"), name="film_title_lower"),
+            models.Index(Lower("original_title"), name="film_original_title_lower"),
         ]
 
     def __str__(self):

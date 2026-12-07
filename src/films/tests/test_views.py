@@ -183,3 +183,20 @@ def test_films_can_be_filtered_by_person_and_role(client):
     assert film_ids({"person": clint.pk, "role": "director"}) == [
         directed_and_starred.pk
     ]
+
+
+@pytest.mark.django_db
+def test_listing_films_does_not_query_per_film(client, django_assert_max_num_queries):
+    from people.tests.factories import CreditFactory
+    from reviews.tests.factories import ReviewFactory
+
+    for film in FilmFactory.create_batch(5, poster=None):
+        CreditFactory.create_batch(3, film=film)
+        ReviewFactory.create_batch(2, film=film)
+
+    # Count, page, genres, credits and people.
+    with django_assert_max_num_queries(5):
+        response = client.get(reverse("api:films:films-list"))
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 5
