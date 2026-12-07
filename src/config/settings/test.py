@@ -1,4 +1,9 @@
+import tempfile
+
 from .base import *  # noqa: F401
+
+SECRET_KEY = "test"
+MEDIA_ROOT = tempfile.gettempdir()
 
 DEBUG = True
 ALLOWED_HOSTS = ["*"]

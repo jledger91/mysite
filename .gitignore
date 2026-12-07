@@ -1,15 +1,12 @@
-# environment file
+# environment
 .env
-
-# local data
-/data/
+.venv/
 
 # pycache and .pyc files
 __pycache__/
 .pyc
 
-# tox files
-.tox
+# test files
 .coverage*
 
 # PyCharm
@@ -17,5 +14,3 @@ __pycache__/
 
 # Celery
 celerybeat-schedule*
-
-.venv/
