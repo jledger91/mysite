@@ -18,7 +18,7 @@ class Fixed(Recommender):
     def __init__(self, *film_ids):
         self.film_ids = film_ids
 
-    def recommend(self, user, exclude_ids, limit):
+    def recommend(self, taste, exclude_ids, limit):
         return [
             Candidate(film_id=pk, score=1.0, reason=self.strategy.label)
             for pk in self.film_ids

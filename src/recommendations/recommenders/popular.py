@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from django.contrib.auth.models import User
-
 from films.models import Film
 from recommendations.models import Recommendation
-from recommendations.recommenders.base import MAX_RATING, Candidate, Recommender
+from recommendations.recommenders.base import (
+    MAX_RATING,
+    Candidate,
+    Recommender,
+    UserTaste,
+)
 
 # Only suggest films enough people have rated.
 MIN_VOTES = 1000
@@ -17,7 +20,7 @@ class PopularRecommender(Recommender):
     fallback = True
 
     def recommend(
-        self, user: User, exclude_ids: set[int], limit: int
+        self, taste: UserTaste, exclude_ids: set[int], limit: int
     ) -> list[Candidate]:
         films = (
             Film.objects.exclude(pk__in=exclude_ids)

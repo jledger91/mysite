@@ -3,6 +3,7 @@ import pytest
 from films.models import Credit
 from films.tests.factories import FilmFactory
 from people.tests.factories import PersonFactory
+from recommendations.recommenders import UserTaste
 from recommendations.recommenders.people import PeopleRecommender, credit_weight
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
@@ -23,8 +24,10 @@ def film(*credits, votes=1000):
 
 def recommend(user, exclude_ids=(), limit=10):
     # As the engine does, leave out films the user has rated.
-    seen = set(user.review_set.values_list("film_id", flat=True))
-    return PeopleRecommender().recommend(user, seen | set(exclude_ids), limit)
+    taste = UserTaste.for_user(user)
+    return PeopleRecommender().recommend(
+        taste, taste.seen_ids | set(exclude_ids), limit
+    )
 
 
 @pytest.fixture

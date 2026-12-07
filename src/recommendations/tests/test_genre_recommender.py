@@ -2,6 +2,7 @@ import pytest
 
 from films.models import Genre
 from films.tests.factories import FilmFactory
+from recommendations.recommenders import UserTaste
 from recommendations.recommenders.genre import GenreRecommender
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
@@ -23,8 +24,8 @@ def film(*genres, votes=1000, rating=7.0):
 
 def recommend(user, limit=10):
     # As the engine does, leave out films the user has rated.
-    seen = set(user.review_set.values_list("film_id", flat=True))
-    return GenreRecommender().recommend(user, seen, limit)
+    taste = UserTaste.for_user(user)
+    return GenreRecommender().recommend(taste, set(taste.seen_ids), limit)
 
 
 @pytest.mark.django_db
@@ -97,5 +98,5 @@ def test_excluded_films_are_not_recommended(genres):
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=9)
     excluded = film(genres["Horror"])
 
-    seen = set(user.review_set.values_list("film_id", flat=True))
-    assert GenreRecommender().recommend(user, seen | {excluded.pk}, 10) == []
+    taste = UserTaste.for_user(user)
+    assert GenreRecommender().recommend(taste, taste.seen_ids | {excluded.pk}, 10) == []

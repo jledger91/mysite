@@ -161,7 +161,7 @@ def test_recommenders_must_declare_a_strategy():
     with pytest.raises(TypeError, match="must set `strategy`"):
 
         class Nameless(Recommender):
-            def recommend(self, user, exclude_ids, limit):
+            def recommend(self, taste, exclude_ids, limit):
                 return []
 
     with pytest.raises(TypeError, match="must set `strategy`"):
@@ -169,7 +169,7 @@ def test_recommenders_must_declare_a_strategy():
         class Freeform(Recommender):
             strategy = "freeform"
 
-            def recommend(self, user, exclude_ids, limit):
+            def recommend(self, taste, exclude_ids, limit):
                 return []
 
 
