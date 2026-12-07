@@ -12,6 +12,9 @@ UPSERT_FIELDS = [
     "synopsis",
     "poster",
     "has_synced_with_tmdb",
+    "popularity",
+    "vote_average",
+    "vote_count",
 ]
 
 
@@ -24,9 +27,9 @@ class TmdbDiscoverFilm(BaseModel):
     poster_path: str | None = None
     overview: str = ""
 
-    # TODO: We might want to use these fields in the future.
-    popularity: float = 0.0
-    vote_average: float = 0.0
+    popularity: float | None = None
+    vote_average: float | None = None
+    vote_count: int | None = None
 
     @field_validator("release_date", mode="before")
     @classmethod
@@ -47,6 +50,9 @@ class TmdbDiscoverFilm(BaseModel):
             "synopsis": self.overview,
             "poster": self.poster_path,
             "has_synced_with_tmdb": True,
+            "popularity": self.popularity,
+            "vote_average": self.vote_average,
+            "vote_count": self.vote_count,
         }
 
 
