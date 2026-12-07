@@ -2,8 +2,10 @@ import logging
 
 from django.core.management.base import BaseCommand
 
-from demo.create_sample_data import (create_sample_data,
-                                     flush_all_except_staff_and_superusers)
+from demo.create_sample_data import (
+    create_sample_data,
+    flush_all_except_staff_and_superusers,
+)
 
 logger = logging.getLogger(__name__)
 
