@@ -131,14 +131,17 @@ services:
       run-migrations:
         condition: service_completed_successfully
 
-  # One process, so the embedding model is only loaded once.
-  celery-embeddings:
-    container_name: "celery-embeddings"
-    command: celery -A config worker -l info -Q embeddings --concurrency=1
+  # Serves the recommendation flows. Separate from prefect-worker, so the
+  # embedding model's memory stays out of TMDB syncs.
+  prefect-recommendations-worker:
+    container_name: "prefect-recommendations-worker"
+    command: serve_recommendation_flows
     <<: *django-service
     depends_on:
-      - django
-      - redis
+      prefect-server:
+        condition: service_healthy
+      run-migrations:
+        condition: service_completed_successfully
 
   nginx:
     container_name: "nginx"

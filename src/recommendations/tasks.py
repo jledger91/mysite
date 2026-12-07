@@ -1,16 +1,12 @@
-from celery import chain, shared_task
-from celery.result import AsyncResult
+"""
+Celery tasks for recommendations: small, event-driven refreshes of users'
+lists. Batch work (embedding films) is a Prefect flow, in `flows.py`.
+"""
+
+from celery import shared_task
 from django.contrib.auth.models import User
 
-from recommendations.embeddings import embed_pending_films
 from recommendations.engine import generate_recommendations
-
-
-@shared_task(queue="embeddings")
-def embed_films() -> int:
-    """Embeds films that are new or have changed since they were embedded."""
-
-    return embed_pending_films()
 
 
 @shared_task
@@ -35,21 +31,3 @@ def refresh_all_recommendations() -> int:
         refresh_user_recommendations.delay(user_id)
         count += 1
     return count
-
-
-def queue_embedding(refresh: bool = False) -> AsyncResult:
-    """
-    Queues embedding on the embeddings worker and, if `refresh`, a refresh of
-    everyone's lists once it has finished.
-    """
-
-    if refresh:
-        return chain(embed_films.si(), refresh_all_recommendations.si()).delay()
-    return embed_films.delay()
-
-
-@shared_task
-def nightly() -> None:
-    """Embeds new and changed films, then refreshes everyone's lists."""
-
-    queue_embedding(refresh=True)

@@ -3,20 +3,26 @@ from django.core.management.base import BaseCommand
 
 class Command(BaseCommand):
     help = (
-        "Queues embedding of films that are new or have changed on the "
-        "celery-embeddings worker. Follow its progress in that worker's logs."
+        "Starts a run of the `embed-films` Prefect deployment, served by "
+        "prefect-recommendations-worker. Follow it in the Prefect UI."
     )
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
-            "--refresh",
+            "--no-refresh",
             action="store_true",
-            help="Then refresh every reviewer's recommendations.",
+            help="Don't refresh recommendations afterwards.",
         )
 
     def handle(self, *args, **options) -> None:
-        from recommendations.tasks import queue_embedding
+        from prefect.deployments import run_deployment
 
-        result = queue_embedding(refresh=options["refresh"])
-        then = ", then a refresh of every reviewer's list" if options["refresh"] else ""
-        self.stdout.write(f"Queued embedding{then} (task {result.id}).")
+        from recommendations.flows import EMBED_FILMS_DEPLOYMENT
+
+        flow_run = run_deployment(
+            EMBED_FILMS_DEPLOYMENT,
+            parameters={"refresh": not options["no_refresh"]},
+            # Return once the run is scheduled; the worker runs it.
+            timeout=0,
+        )
+        self.stdout.write(f"Started flow run {flow_run.name} ({flow_run.id}).")
