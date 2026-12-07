@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from django_filters import rest_framework as filters
 
-from films.models import Film
+from films.models import Film, Genre
 
 
 class FilmFilter(filters.FilterSet):
@@ -19,6 +19,12 @@ class FilmFilter(filters.FilterSet):
     min_duration = filters.DurationFilter("duration", lookup_expr="gte")
     max_duration = filters.DurationFilter("duration", lookup_expr="lte")
     synopsis = filters.CharFilter("synopsis", lookup_expr="icontains")
+    genre = filters.ModelMultipleChoiceFilter(
+        field_name="genres__name",
+        to_field_name="name",
+        queryset=Genre.objects.all(),
+        label="Genre name. Repeatable; films matching any are returned.",
+    )
     rating = filters.MultipleChoiceFilter(
         "rating",
         choices=Film.RATING_CHOICES,

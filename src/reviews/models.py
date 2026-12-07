@@ -19,7 +19,7 @@ class Review(models.Model):
         null=False,
     )
     date_submitted = models.DateField(auto_now=True, null=False)
-    review = models.TextField(null=False)
+    review = models.TextField(null=True, blank=True)
     rating = models.IntegerField(
         validators=[MinValueValidator(0), MaxValueValidator(10)],
         null=False,

@@ -39,7 +39,13 @@ from integrations.tmdb.api_clients import (
     MAX_RESULTS,
     TmdbApiClient,
 )
-from integrations.tmdb.endpoint_schemas import TmdbFilmDetail, parse_films, upsert_films
+from integrations.tmdb.endpoint_schemas import (
+    TmdbFilmDetail,
+    TmdbGenre,
+    parse_films,
+    upsert_films,
+    upsert_genres,
+)
 from integrations.tmdb.filters import EARLIEST_YEAR, DiscoverFilters
 
 YEARS_PER_PARTITION = 10
@@ -181,6 +187,18 @@ def sync_partition(filters: DiscoverFilters, partition: Partition) -> int:
 
 
 @task(retries=3, retry_delay_seconds=30)
+def sync_genres() -> int:
+    """Syncs TMDB's genre list, which films' `genre_ids` refer to."""
+
+    genres = [TmdbGenre.model_validate(g) for g in TmdbApiClient().get_genres()]
+    close_old_connections()
+    try:
+        return upsert_genres(genres)
+    finally:
+        close_old_connections()
+
+
+@task(retries=3, retry_delay_seconds=30)
 def collect_changed_ids(start: datetime.date, end: datetime.date) -> list[int]:
     ids: set[int] = set()
     window_start = start
@@ -254,6 +272,7 @@ def discover_films(
         original_language=original_language,
         genres=genres,
     )
+    sync_genres()
     partitions = _plan_partitions(filters)
     get_run_logger().info(f"Syncing {len(partitions)} partitions with {filters!r}")
 
@@ -290,6 +309,7 @@ def sync_changes(
     if start > end:
         raise ValueError(f"start_date {start} is after end_date {end}.")
 
+    sync_genres()
     ids = collect_changed_ids(start, end)
     logger.info(f"{len(ids)} films changed between {start} and {end}.")
 

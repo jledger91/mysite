@@ -24,7 +24,9 @@ WORKDIR /app
 
 ARG DEPLOYMENT_ENVIRONMENT=production
 ENV DEPLOYMENT_ENVIRONMENT=$DEPLOYMENT_ENVIRONMENT
-RUN if [ "$DEPLOYMENT_ENVIRONMENT" = "local" ]; then \
+# The uv cache is mounted, not kept in the image: it would double its size.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ "$DEPLOYMENT_ENVIRONMENT" = "local" ]; then \
         uv sync --locked; \
     else \
         uv sync --locked --no-dev; \
