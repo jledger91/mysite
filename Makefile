@@ -60,6 +60,9 @@ migrate:
 shell:
 	$(DJANGO_RUN) shell_plus
 
+sync-tmdb:
+	$(DJANGO_RUN) sync_with_tmdb $(args)
+
 test:
 	$(DJANGO_RUN) tox $(f)
 

@@ -6,13 +6,13 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('films', '0003_tmdb_fields'),
+        ("films", "0003_tmdb_fields"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='film',
-            name='release_date',
+            model_name="film",
+            name="release_date",
             field=models.DateField(blank=True, null=True),
         ),
     ]

@@ -15,6 +15,7 @@ A test Django site for development purposes. Once set up, it can be found at:
     - [Frontend](#frontend)
   - [Creating Sample Data](#creating-sample-data)
   - [Starting the Site](#starting-the-site)
+  - [Syncing Films from TMDB](#syncing-films-from-tmdb)
   - [Tests](#tests)
   - [Django Shell](#django-shell)
 
@@ -161,6 +162,32 @@ Then, to start React's development server, in a separate terminal, run:
 make start-frontend
 ```
 
+
+### Syncing Films from TMDB
+
+Films are synced from [TMDB](https://www.themoviedb.org/) by
+[Prefect](https://docs.prefect.io/) flows in `src/integrations/tmdb/flows.py`.
+`make up` starts a Prefect server, whose UI is at `http://localhost:4200`, and a
+`prefect-worker` container that serves two deployments:
+
+- **`tmdb-discover-films/discover`**: an on-demand backfill. Run it from the
+  UI's *Run → Custom run* with any of `countries` (ISO alpha-2, e.g.
+  `["GB", "FR"]`; empty means every country), `year_from`, `year_to`,
+  `original_language` (ISO 639-1, e.g. `"ko"`) and `genres` (TMDB genre IDs,
+  all must match).
+- **`tmdb-sync-changes/daily-changes`**: runs at 03:00 UTC every day. It upserts
+  every film TMDB reports as changed since the last successful run.
+
+Each run's tasks, retries and logs are visible in the UI. Syncs are idempotent
+upserts keyed on `tmdb_id`, so they can safely be re-run.
+
+You can also run a sync from the command line. It is still reported to the
+Prefect UI:
+```
+make sync-tmdb args="discover --country GB --year-from 2020 --year-to 2024"
+make sync-tmdb args="discover --language ko --genre 27"
+make sync-tmdb args="changes --start-date 2026-12-01"
+```
 
 ### Tests
 

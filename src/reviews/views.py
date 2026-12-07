@@ -1,6 +1,8 @@
-from config.permissions import IsOwnerOrReadOnly, IsStaffAndIsDelete, IsSuperuser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import permissions, viewsets
+
+from config.permissions import (IsOwnerOrReadOnly, IsStaffAndIsDelete,
+                                IsSuperuser)
 from reviews.filters import ReviewFilter
 from reviews.models import Review
 from reviews.serializers import ReviewSerializer

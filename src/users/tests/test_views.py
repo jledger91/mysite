@@ -1,6 +1,7 @@
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
+
 from users.tests.factories import UserFactory
 from users.tests.fixtures import admin, staff, user
 

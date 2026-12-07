@@ -1,8 +1,9 @@
 from django.contrib.auth.models import User
+from rest_framework import serializers
+
 from ext.rest_framework.serializers import DynamicFieldsSerializerMixin
 from films.serializers import FilmSerializer
 from recommendations.models import Recommendation
-from rest_framework import serializers
 from users.models import WatchedFilm
 
 

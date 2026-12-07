@@ -1,19 +1,17 @@
-from config.permissions import IsSelfOrReadOnly, IsSuperuser
 from django.contrib.auth.models import User
 from django_filters.rest_framework import DjangoFilterBackend
-from recommendations.models import Recommendation
 from rest_framework import viewsets
 from rest_framework.decorators import action
+
+from config.permissions import IsSelfOrReadOnly, IsSuperuser
+from recommendations.models import Recommendation
 from users.filters import UserFilter
 from users.models import WatchedFilm
-from users.serializers import (
-    AddToWatchedSerializer,
-    UserChangePasswordSerializer,
-    UserCreateSerializer,
-    UserRecommendationsSerializer,
-    UserSerializer,
-    UserWatchedFilmSerializer,
-)
+from users.serializers import (AddToWatchedSerializer,
+                               UserChangePasswordSerializer,
+                               UserCreateSerializer,
+                               UserRecommendationsSerializer, UserSerializer,
+                               UserWatchedFilmSerializer)
 
 
 class UserViewSet(viewsets.ModelViewSet):

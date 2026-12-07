@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+import datetime
 import logging
 from typing import TYPE_CHECKING
 
-from django.core.management.base import BaseCommand
-from integrations.tmdb.tasks import sync_films
+from django.core.management.base import BaseCommand, CommandError
 
 if TYPE_CHECKING:
     from django.core.management import CommandParser
@@ -13,26 +13,49 @@ logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
-    help = "Syncs the database with TMDB's films."
+    help = (
+        "Syncs films from TMDB by running a Prefect flow in this process. "
+        "Runs are reported to the Prefect server when PREFECT_API_URL is set."
+    )
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
-            "--clear-last-synced",
-            action="store_true",
-            help="Clears the last synced year, resetting the sync.",
-        )
-        parser.add_argument(
             "--clear-films",
             action="store_true",
-            help="Clears the existing films from the database.",
+            help="Deletes all existing films before syncing.",
+        )
+        subparsers = parser.add_subparsers(dest="mode", required=True)
+
+        discover = subparsers.add_parser(
+            "discover", help="Sync films matching filters via /discover/movie."
+        )
+        discover.add_argument(
+            "--country",
+            action="append",
+            dest="countries",
+            help="ISO 3166-1 alpha-2 origin country. Repeatable. Default: all.",
+        )
+        discover.add_argument("--year-from", type=int, help="First release year.")
+        discover.add_argument("--year-to", type=int, help="Last release year.")
+        discover.add_argument(
+            "--language", dest="original_language", help="ISO 639-1 language."
+        )
+        discover.add_argument(
+            "--genre",
+            action="append",
+            dest="genres",
+            type=int,
+            help="TMDB genre ID. Repeatable; films must match all.",
         )
 
-    def handle(self, *args, **options) -> None:
-        if options["clear_last_synced"]:
-            from integrations.tmdb.models import TmdbSyncRecord, TmdbSyncRecordTypes
+        changes = subparsers.add_parser(
+            "changes", help="Sync films changed on TMDB via /movie/changes."
+        )
+        changes.add_argument("--start-date", type=datetime.date.fromisoformat)
+        changes.add_argument("--end-date", type=datetime.date.fromisoformat)
 
-            TmdbSyncRecord.objects.filter(type=TmdbSyncRecordTypes.HISTORIC).delete()
-            logger.info("Cleared last synced year.")
+    def handle(self, *args, **options) -> None:
+        from integrations.tmdb.flows import discover_films, sync_changes
 
         if options["clear_films"]:
             from films.models import Film
@@ -40,4 +63,25 @@ class Command(BaseCommand):
             Film.objects.all().delete()
             logger.info("Cleared all films from the database.")
 
-        sync_films.apply_async()
+        try:
+            if options["mode"] == "discover":
+                kwargs = {
+                    key: options[key]
+                    for key in (
+                        "countries",
+                        "year_from",
+                        "year_to",
+                        "original_language",
+                        "genres",
+                    )
+                    if options[key] is not None
+                }
+                total = discover_films(**kwargs)
+            else:
+                total = sync_changes(
+                    start_date=options["start_date"], end_date=options["end_date"]
+                )
+        except ValueError as e:
+            raise CommandError(str(e)) from e
+
+        self.stdout.write(self.style.SUCCESS(f"Synced {total} films."))

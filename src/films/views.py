@@ -1,10 +1,11 @@
-from config.permissions import IsStaffOrReadOnly
 from django.db.models import Avg
 from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import viewsets
+
+from config.permissions import IsStaffOrReadOnly
 from films.filters import FilmFilter
 from films.models import Film
 from films.serializers import FilmSerializer
-from rest_framework import viewsets
 
 
 class FilmsViewSet(viewsets.ModelViewSet):
