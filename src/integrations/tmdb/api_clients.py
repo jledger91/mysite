@@ -92,4 +92,6 @@ class TmdbApiClient:
         return self.request("GET", "/genre/movie/list")["genres"]
 
     def get_film_detail(self, tmdb_id: int) -> dict[str, Any]:
-        return self.request("GET", f"/movie/{tmdb_id}")
+        return self.request(
+            "GET", f"/movie/{tmdb_id}", params={"append_to_response": "credits"}
+        )

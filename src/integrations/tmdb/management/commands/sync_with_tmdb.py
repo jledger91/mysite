@@ -54,8 +54,21 @@ class Command(BaseCommand):
         changes.add_argument("--start-date", type=datetime.date.fromisoformat)
         changes.add_argument("--end-date", type=datetime.date.fromisoformat)
 
+        details = subparsers.add_parser(
+            "details",
+            help="Fetch runtime, genres and credits for films missing them.",
+        )
+        details.add_argument(
+            "--min-votes", type=int, default=0, help="Only films with this many votes."
+        )
+        details.add_argument("--limit", type=int, help="At most this many films.")
+
     def handle(self, *args, **options) -> None:
-        from integrations.tmdb.flows import discover_films, sync_changes
+        from integrations.tmdb.flows import (
+            backfill_details,
+            discover_films,
+            sync_changes,
+        )
 
         if options["clear_films"]:
             from films.models import Film
@@ -77,6 +90,10 @@ class Command(BaseCommand):
                     if options[key] is not None
                 }
                 total = discover_films(**kwargs)
+            elif options["mode"] == "details":
+                total = backfill_details(
+                    min_votes=options["min_votes"], limit=options["limit"]
+                )
             else:
                 total = sync_changes(
                     start_date=options["start_date"], end_date=options["end_date"]

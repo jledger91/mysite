@@ -12,7 +12,7 @@ class FilmsViewSet(viewsets.ModelViewSet):
     """View set for the Film model."""
 
     queryset = (
-        Film.objects.prefetch_related("review_set", "genres")
+        Film.objects.prefetch_related("review_set", "genres", "credits__person")
         .annotate(average_score=Avg("review__rating"))
         .order_by("-release_date", "title")
     )

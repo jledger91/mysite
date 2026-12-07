@@ -4,6 +4,8 @@ Prefect flows for syncing films from TMDB.
 - `discover_films`: a parameterized backfill (countries, years, language,
   genres) over `/discover/movie`.
 - `sync_changes`: a daily incremental sync over `/movie/changes`.
+- `backfill_details`: fetches details (runtime, genres, credits) for films
+  that only came from discover, most-voted first.
 
 Deployments are served by `manage.py serve_tmdb_flows`, and the flows can be
 run directly with `manage.py sync_with_tmdb`. Django is set up by the
@@ -52,6 +54,7 @@ YEARS_PER_PARTITION = 10
 DETAIL_BATCH_SIZE = 100
 MAX_WORKERS = 8
 SYNC_CHANGES_FLOW_NAME = "tmdb-sync-changes"
+BACKFILL_DETAILS_FLOW_NAME = "tmdb-backfill-details"
 
 
 class Partition(NamedTuple):
@@ -154,6 +157,22 @@ def _last_synced_changes_date() -> datetime.date | None:
             covered.append(run.start_time.astimezone(datetime.UTC).date())
 
     return max(covered, default=None)
+
+
+def _films_missing_details(min_votes: int, limit: int | None) -> list[int]:
+    """TMDB IDs of films never synced from the detail endpoint, most-voted first."""
+
+    from django.db.models import F
+
+    from films.models import Film
+
+    films = Film.objects.filter(details_synced_at__isnull=True, tmdb_id__isnull=False)
+    if min_votes:
+        films = films.filter(vote_count__gte=min_votes)
+    ids = films.order_by(F("vote_count").desc(nulls_last=True), "pk").values_list(
+        "tmdb_id", flat=True
+    )
+    return list(ids[:limit] if limit else ids)
 
 
 def _raise_if_any_failed(futures: list[PrefectFuture], what: str) -> None:
@@ -320,4 +339,33 @@ def sync_changes(
 
     total = sum(f.result() for f in futures)
     logger.info(f"Synced {total} films.")
+    return total
+
+
+@flow(
+    name=BACKFILL_DETAILS_FLOW_NAME,
+    task_runner=ThreadPoolTaskRunner(max_workers=MAX_WORKERS),
+)
+def backfill_details(min_votes: int = 0, limit: int | None = None) -> int:
+    """
+    Fetches details (runtime, genres and credits) for films that have only
+    come from discover, most-voted first. Re-running resumes where it left
+    off.
+
+    Args:
+        min_votes: Only films with at least this many TMDB votes.
+        limit: At most this many films.
+    """
+
+    logger = get_run_logger()
+    ids = _films_missing_details(min_votes, limit)
+    logger.info(f"{len(ids)} films need details.")
+
+    futures = [
+        sync_film_details.submit(batch) for batch in chunked(ids, DETAIL_BATCH_SIZE)
+    ]
+    _raise_if_any_failed(futures, "detail batches")
+
+    total = sum(f.result() for f in futures)
+    logger.info(f"Synced details for {total} films.")
     return total

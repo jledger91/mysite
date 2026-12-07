@@ -1,7 +1,8 @@
 from django.contrib.auth.models import User
 from django_filters import rest_framework as filters
 
-from films.models import Film, Genre
+from films.models import Credit, Film, Genre
+from people.models import Person
 
 
 class FilmFilter(filters.FilterSet):
@@ -56,6 +57,16 @@ class FilmFilter(filters.FilterSet):
         label="Average score is greater than or equal to",
         lookup_expr="gte",
     )
+    person = filters.ModelMultipleChoiceFilter(
+        queryset=Person.objects.all(),
+        label="Person ID. Repeatable; films crediting any are returned.",
+        method="filter_person",
+    )
+    role = filters.ChoiceFilter(
+        choices=Credit.Role.choices,
+        label="Role. With `person`, films where that person had this role.",
+        method="filter_role",
+    )
     reviewed_by = filters.ModelChoiceFilter(
         "review__user",
         label="Reviewed by",
@@ -77,6 +88,23 @@ class FilmFilter(filters.FilterSet):
             ("-average_score", "average_score_desc"),
         ]
     )
+
+    # Both filter through a subquery: joining credits would repeat a film once
+    # per matching credit, e.g. for someone who wrote and directed it.
+    def filter_person(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(
+            pk__in=Credit.objects.filter(person__in=value).values("film_id")
+        )
+
+    def filter_role(self, queryset, name, value):
+        # Match role and person on the same credit, not across two.
+        people = self.form.cleaned_data.get("person")
+        credits = Credit.objects.filter(role=value)
+        if people:
+            credits = credits.filter(person__in=people)
+        return queryset.filter(pk__in=credits.values("film_id"))
 
     def filter_search(self, queryset, name, value):
         # Results come back ranked; an explicit `ordering` param still wins

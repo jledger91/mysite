@@ -134,3 +134,52 @@ def test_films_delete_as_staff_user(client, staff):
 
     response = client.delete(reverse("api:films:films-detail", args=[film.pk]))
     assert response.status_code == 204
+
+
+@pytest.mark.django_db
+def test_films_list_their_credits(client):
+    from films.models import Credit
+    from people.tests.factories import CreditFactory
+
+    credit = CreditFactory(
+        role=Credit.Role.ACTOR,
+        character="Ripley",
+        billing_order=0,
+        person__name="Sigourney Weaver",
+    )
+
+    response = client.get(reverse("api:films:films-detail", args=[credit.film.pk]))
+
+    assert response.json()["credits"] == [
+        {
+            "person": credit.person.pk,
+            "personName": "Sigourney Weaver",
+            "role": "actor",
+            "character": "Ripley",
+            "billingOrder": 0,
+        }
+    ]
+
+
+@pytest.mark.django_db
+def test_films_can_be_filtered_by_person_and_role(client):
+    from films.models import Credit
+    from people.tests.factories import CreditFactory, PersonFactory
+
+    clint = PersonFactory(name="Clint Eastwood")
+    directed_and_starred = CreditFactory(person=clint, role=Credit.Role.DIRECTOR).film
+    CreditFactory(person=clint, film=directed_and_starred, role=Credit.Role.ACTOR)
+    starred = CreditFactory(person=clint, role=Credit.Role.ACTOR).film
+    CreditFactory(role=Credit.Role.DIRECTOR)
+
+    def film_ids(params):
+        response = client.get(reverse("api:films:films-list"), params)
+        return sorted(film["id"] for film in response.json()["results"])
+
+    # Once each, though Clint has two credits on one of them.
+    assert film_ids({"person": clint.pk}) == sorted(
+        [directed_and_starred.pk, starred.pk]
+    )
+    assert film_ids({"person": clint.pk, "role": "director"}) == [
+        directed_and_starred.pk
+    ]
