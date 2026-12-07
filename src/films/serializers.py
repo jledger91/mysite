@@ -6,6 +6,7 @@ from films.models import Film
 class FilmSerializer(serializers.ModelSerializer):
     """Serializer for the Film model."""
 
+    genres = serializers.SlugRelatedField(many=True, slug_field="name", read_only=True)
     average_score = serializers.FloatField(read_only=True)
     # Only present when the request searched (`?search=`).
     search_rank = serializers.FloatField(read_only=True)
@@ -20,6 +21,7 @@ class FilmSerializer(serializers.ModelSerializer):
             "duration",
             "synopsis",
             "rating",
+            "genres",
             "average_score",
             "popularity",
             "vote_average",

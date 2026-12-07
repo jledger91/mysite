@@ -14,6 +14,19 @@ SEARCH_VECTOR = (
 )
 
 
+class Genre(models.Model):
+    """A film genre, as defined by TMDB's genre list."""
+
+    tmdb_id = models.IntegerField(unique=True)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self):
+        return self.name
+
+
 class Film(models.Model):
     """A model for a film."""
 
@@ -44,6 +57,7 @@ class Film(models.Model):
         null=True,
         blank=True,
     )
+    genres = models.ManyToManyField(Genre, related_name="films", blank=True)
     has_synced_with_tmdb = models.BooleanField(default=False, db_default=False)
     popularity = models.FloatField(null=True, blank=True)
     vote_average = models.FloatField(null=True, blank=True)

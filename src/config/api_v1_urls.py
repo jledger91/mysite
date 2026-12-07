@@ -8,6 +8,10 @@ urlpatterns = [
     path("auth/", include("authentication.urls", namespace="auth")),
     path("config/", ConfigView.as_view(), name="config"),
     path("films/", include("films.urls", namespace="films")),
+    path(
+        "recommendations/",
+        include("recommendations.urls", namespace="recommendations"),
+    ),
     path("reviews/", include("reviews.urls", namespace="reviews")),
     path("users/", include("users.urls", namespace="users")),
 ]

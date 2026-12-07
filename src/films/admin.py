@@ -1,7 +1,15 @@
 from django.contrib import admin
 from django.contrib.admin.views.main import ORDER_VAR
 
-from films.models import Film
+from films.models import Film, Genre
+
+
+@admin.register(Genre)
+class GenreAdmin(admin.ModelAdmin):
+    """Admin class for the Genre model."""
+
+    list_display = ("name", "tmdb_id")
+    readonly_fields = ("tmdb_id",)
 
 
 @admin.register(Film)
@@ -17,7 +25,8 @@ class FilmAdmin(admin.ModelAdmin):
         "popularity",
         "search_rank",
     )
-    list_filter = ("rating", "has_synced_with_tmdb")
+    list_filter = ("rating", "genres", "has_synced_with_tmdb")
+    filter_horizontal = ("genres",)
     # Required for the admin to show its search box; the search itself is
     # done by `get_search_results`.
     search_fields = ("title",)

@@ -88,5 +88,8 @@ class TmdbApiClient:
                 if not item.get("adult"):
                     yield item["id"]
 
+    def get_genres(self) -> list[dict[str, Any]]:
+        return self.request("GET", "/genre/movie/list")["genres"]
+
     def get_film_detail(self, tmdb_id: int) -> dict[str, Any]:
         return self.request("GET", f"/movie/{tmdb_id}")

@@ -41,6 +41,20 @@ def test_review_post_for_newly_reviewed_film_as_authenticated_user(client, user)
 
 
 @pytest.mark.django_db
+def test_review_post_with_only_a_rating(client, user):
+    client.force_login(user)
+
+    film = FilmFactory(poster=None)
+
+    response = client.post(
+        reverse("api:reviews:reviews-list"),
+        data={"user": user.pk, "film": film.pk, "rating": 8},
+    )
+    assert response.status_code == 201
+    assert response.json()["review"] is None
+
+
+@pytest.mark.django_db
 def test_review_post_for_previously_reviewed_film_as_authenticated_user(client, user):
     client.force_login(user)
 

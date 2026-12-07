@@ -20,6 +20,7 @@ x-django-environment: &django-env
   PREFECT_API_URL: http://prefect-server:4200/api
   PREFECT_PLUGINS_ENABLED: "true"
   PREFECT_PLUGINS_STRICT: "true"
+  HF_HOME: /hf-cache
 
 x-django-service: &django-service
   image: "mysite"
@@ -33,11 +34,13 @@ x-django-service: &django-service
       - ./src/:/app/src
       - django_static:${STATIC_ROOT}
       - django_media:${MEDIA_ROOT}
+      - hf_cache:/hf-cache
 
 services:
   postgres:
     container_name: "postgres"
-    image: postgres:latest
+    # Postgres with the pgvector extension, for film embeddings.
+    image: pgvector/pgvector:pg19-trixie
     environment:
       <<: *postgres-env
     volumes:
@@ -128,6 +131,15 @@ services:
       run-migrations:
         condition: service_completed_successfully
 
+  # One process, so the embedding model is only loaded once.
+  celery-embeddings:
+    container_name: "celery-embeddings"
+    command: celery -A config worker -l info -Q embeddings --concurrency=1
+    <<: *django-service
+    depends_on:
+      - django
+      - redis
+
   nginx:
     container_name: "nginx"
     image: nginx:latest
@@ -148,3 +160,4 @@ volumes:
   postgres_data:
   redis_data:
   prefect_data:
+  hf_cache:

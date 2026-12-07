@@ -10,7 +10,7 @@ __pycache__/
 
 # tox files
 .tox
-.coverage
+.coverage*
 
 # PyCharm
 .idea/

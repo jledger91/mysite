@@ -4,14 +4,15 @@ from unittest import mock
 import pytest
 from requests import HTTPError
 
-from films.models import Film
+from films.models import Film, Genre
 from integrations.tmdb import flows
 from integrations.tmdb.filters import DiscoverFilters
 
 PAGE_SIZE = 20
+GENRES = {28: "Action", 35: "Comedy", 878: "Science Fiction"}
 
 
-def _film(tmdb_id, release_date, country="GB", title=None):
+def _film(tmdb_id, release_date, country="GB", title=None, genre_ids=()):
     return {
         "id": tmdb_id,
         "title": title or f"Film {tmdb_id}",
@@ -20,6 +21,7 @@ def _film(tmdb_id, release_date, country="GB", title=None):
         "release_date": release_date.isoformat(),
         "poster_path": None,
         "overview": "",
+        "genre_ids": list(genre_ids),
         "popularity": 1.0,
         "vote_average": 5.0,
         "origin_country": [country],
@@ -34,6 +36,10 @@ class FakeTmdbApiClient:
     films: list[dict] = []
     changed_ids: list[int] = []
     changes_windows: list[tuple[datetime.date, datetime.date]] = []
+    genres: dict[int, str] = {}
+
+    def get_genres(self):
+        return [{"id": i, "name": name} for i, name in self.genres.items()]
 
     def discover_page(self, params, page=1):
         gte = datetime.date.fromisoformat(params["primary_release_date.gte"])
@@ -59,7 +65,13 @@ class FakeTmdbApiClient:
     def get_film_detail(self, tmdb_id):
         for film in self.films:
             if film["id"] == tmdb_id:
-                return film
+                # Details give genre objects in place of `genre_ids`.
+                detail = {k: v for k, v in film.items() if k != "genre_ids"}
+                detail["genres"] = [
+                    {"id": i, "name": GENRES.get(i, f"Genre {i}")}
+                    for i in film["genre_ids"]
+                ]
+                return detail
         raise HTTPError(response=mock.Mock(status_code=404))
 
 
@@ -68,6 +80,7 @@ def tmdb():
     FakeTmdbApiClient.films = []
     FakeTmdbApiClient.changed_ids = []
     FakeTmdbApiClient.changes_windows = []
+    FakeTmdbApiClient.genres = dict(GENRES)
     with mock.patch.object(flows, "TmdbApiClient", FakeTmdbApiClient):
         yield FakeTmdbApiClient
 
@@ -128,6 +141,52 @@ def test_discover_films_updates_existing_films(tmdb):
     flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
     assert list(Film.objects.values_list("tmdb_id", "title")) == [(1, "New title")]
+
+
+def _genres(tmdb_id):
+    return sorted(
+        Film.objects.get(tmdb_id=tmdb_id).genres.values_list("name", flat=True)
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_discover_films_syncs_genres(tmdb):
+    tmdb.films = [
+        _film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878]),
+        _film(2, datetime.date(2020, 1, 2), genre_ids=[35, 99999]),
+    ]
+
+    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+    assert Genre.objects.count() == 3
+    assert _genres(1) == ["Action", "Science Fiction"]
+    # Unknown to TMDB's genre list, so skipped.
+    assert _genres(2) == ["Comedy"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_resyncing_a_film_replaces_its_genres(tmdb):
+    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878])]
+    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[35])]
+    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+    assert _genres(1) == ["Comedy"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_sync_changes_syncs_genres_from_details(tmdb):
+    tmdb.genres = {}
+    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 12])]
+    tmdb.changed_ids = [1]
+
+    flows.sync_changes(
+        start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
+    )
+
+    # Detail responses name their genres, so they're created as needed.
+    assert _genres(1) == ["Action", "Genre 12"]
 
 
 @pytest.mark.django_db(transaction=True)

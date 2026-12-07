@@ -60,6 +60,9 @@ migrate:
 shell:
 	$(DJANGO_RUN) shell_plus
 
+embed-films:
+	$(DJANGO_RUN) embed_films $(args)
+
 sync-tmdb:
 	$(DJANGO_RUN) sync_with_tmdb $(args)
 

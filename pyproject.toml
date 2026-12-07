@@ -26,6 +26,10 @@ dependencies = [
     "prefect>=3,<4",
     "prefect-django",
     "djangorestframework-stubs>=3.18.2",
+    "numpy>=2",
+    "pgvector>=0.4",
+    "sentence-transformers>=5",
+    "torch>=2.9",
 ]
 
 [dependency-groups]
@@ -51,6 +55,13 @@ members = [
 
 [tool.uv.sources]
 prefect-django = { workspace = true }
+# CPU-only PyTorch: the default Linux wheels bundle ~3 GB of CUDA libraries.
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.isort]
 profile = "black"
