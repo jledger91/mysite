@@ -17,7 +17,14 @@ import logging
 from typing import NamedTuple
 
 from django.db import close_old_connections
+from more_itertools import chunked
 from prefect import flow, get_run_logger, task
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import (FlowFilter, FlowFilterName,
+                                            FlowRunFilter, FlowRunFilterState,
+                                            FlowRunFilterStateType)
+from prefect.client.schemas.objects import StateType
+from prefect.client.schemas.sorting import FlowRunSort
 from prefect.futures import PrefectFuture, wait
 from prefect.task_runners import ThreadPoolTaskRunner
 from requests import HTTPError
@@ -31,6 +38,7 @@ from integrations.tmdb.filters import EARLIEST_YEAR, DiscoverFilters
 YEARS_PER_PARTITION = 10
 DETAIL_BATCH_SIZE = 100
 MAX_WORKERS = 8
+SYNC_CHANGES_FLOW_NAME = "tmdb-sync-changes"
 
 
 class Partition(NamedTuple):
@@ -98,6 +106,41 @@ def _sync_date_range(
 
     logger.info(f"{country} {start} → {end}: synced {synced} films")
     return synced
+
+
+def _today() -> datetime.date:
+    return datetime.datetime.now(datetime.UTC).date()
+
+
+def _last_synced_changes_date() -> datetime.date | None:
+    """
+    The latest date covered by a completed `sync_changes` run, read from
+    Prefect's run history: a run's `end_date` parameter, or failing that the
+    UTC date it started. Taking the max over recent runs means a manual
+    backfill of an older window doesn't rewind the cursor.
+    """
+
+    with get_client(sync_client=True) as client:
+        runs = client.read_flow_runs(
+            flow_filter=FlowFilter(name=FlowFilterName(any_=[SYNC_CHANGES_FLOW_NAME])),
+            flow_run_filter=FlowRunFilter(
+                state=FlowRunFilterState(
+                    type=FlowRunFilterStateType(any_=[StateType.COMPLETED])
+                )
+            ),
+            sort=FlowRunSort.START_TIME_DESC,
+            limit=20,
+        )
+
+    covered = []
+    for run in runs:
+        end_date = (run.parameters or {}).get("end_date")
+        if end_date:
+            covered.append(datetime.date.fromisoformat(str(end_date)))
+        elif run.start_time:
+            covered.append(run.start_time.astimezone(datetime.UTC).date())
+
+    return max(covered, default=None)
 
 
 def _raise_if_any_failed(futures: list[PrefectFuture], what: str) -> None:
@@ -216,7 +259,7 @@ def discover_films(
 
 
 @flow(
-    name="tmdb-sync-changes",
+    name=SYNC_CHANGES_FLOW_NAME,
     task_runner=ThreadPoolTaskRunner(max_workers=MAX_WORKERS),
 )
 def sync_changes(
@@ -225,18 +268,17 @@ def sync_changes(
 ) -> int:
     """
     Upserts every film TMDB reports as changed between start_date and
-    end_date. Defaults to the day after the last successful run until today.
+    end_date. By default it runs from the last date a completed run covered
+    (per Prefect's run history), or yesterday if there is none, until today.
+    A failed run doesn't count, so the next run picks up the missed days.
     """
 
-    from integrations.tmdb.models import TmdbSyncState
-
     logger = get_run_logger()
-    today = datetime.date.today()
-    state = TmdbSyncState.objects.filter(key=TmdbSyncState.CHANGES).first()
+    today = _today()
 
     end = end_date or today
-    start = start_date or (
-        state.last_synced_date if state else today - datetime.timedelta(days=1)
+    start = (
+        start_date or _last_synced_changes_date() or today - datetime.timedelta(days=1)
     )
     if start > end:
         raise ValueError(f"start_date {start} is after end_date {end}.")
@@ -244,19 +286,11 @@ def sync_changes(
     ids = collect_changed_ids(start, end)
     logger.info(f"{len(ids)} films changed between {start} and {end}.")
 
-    batches = [
-        ids[i : i + DETAIL_BATCH_SIZE] for i in range(0, len(ids), DETAIL_BATCH_SIZE)
+    futures = [
+        sync_film_details.submit(batch) for batch in chunked(ids, DETAIL_BATCH_SIZE)
     ]
-    futures = [sync_film_details.submit(batch) for batch in batches]
     _raise_if_any_failed(futures, "detail batches")
 
     total = sum(f.result() for f in futures)
-
-    # Only move the cursor forwards, so a manual backfill doesn't rewind it.
-    if state is None or end > state.last_synced_date:
-        TmdbSyncState.objects.update_or_create(
-            key=TmdbSyncState.CHANGES, defaults={"last_synced_date": end}
-        )
-
     logger.info(f"Synced {total} films.")
     return total
