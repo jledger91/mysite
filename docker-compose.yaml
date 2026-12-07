@@ -6,7 +6,10 @@ x-postgres-environment: &postgres-env
 
 x-django-environment: &django-env
   <<: *postgres-env
+  DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT}
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-}
+  DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
   DJANGO_SETTINGS_MODULE: config.settings.${DEPLOYMENT_ENVIRONMENT}
   STATIC_ROOT: ${STATIC_ROOT}
   MEDIA_ROOT: ${MEDIA_ROOT}
@@ -16,65 +19,101 @@ x-django-environment: &django-env
   TMDB_READ_ACCESS_TOKEN: ${TMDB_READ_ACCESS_TOKEN}
 
 x-django-service: &django-service
+  image: "mysite"
   build:
-    context: backend
+    context: .
     args:
       - DEPLOYMENT_ENVIRONMENT=${DEPLOYMENT_ENVIRONMENT}
   environment:
       <<: *django-env
   volumes:
-      - ./backend/src/:/app/src
+      - ./src/:/app/src
       - django_static:${STATIC_ROOT}
       - django_media:${MEDIA_ROOT}
-  depends_on:
-    - postgres
-    - redis
 
 services:
+  postgres:
+    container_name: "postgres"
+    image: postgres:latest
+    environment:
+      <<: *postgres-env
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      # Check over TCP so the temporary socket-only server used during first-run init doesn't count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 1s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  run-migrations:
+    container_name: "run-migrations"
+    command: migrate
+    <<: *django-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  django:
+    container_name: "django"
+    <<: *django-service
+    ports:
+      - "0.0.0.0:8000:8000"
+    depends_on:
+      run-migrations:
+        condition: service_completed_successfully
+
+  redis:
+    container_name: "redis"
+    image: redis:7-alpine
+    ports:
+      - "0.0.0.0:6379:6379"
+    volumes:
+      - redis_data:/data
+
+  celery:
+    container_name: "celery"
+    command: celery -A config worker -l info --concurrency=4
+    <<: *django-service
+    depends_on:
+      - django
+      - redis
+
+  celery-beat:
+    container_name: "celery-beat"
+    command: celery -A config beat -l info
+    <<: *django-service
+    depends_on:
+      - django
+      - redis
+
+  celery-flower:
+    command: celery -A config flower --port=5555
+    <<: *django-service
+    ports:
+      - "0.0.0.0:5555:5555"
+    profiles:
+      - flower
+    depends_on:
+      - celery
+
   nginx:
+    container_name: "nginx"
     image: nginx:latest
     ports:
       - "0.0.0.0:80:80"
     depends_on:
       - django
+    profiles:
+      - production
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf
-      - ./frontend/build/:/static
       - django_static:/www/static
       - django_media:/www/media
-
-  django:
-    <<: *django-service
-
-  celery:
-    command: celery -A config worker -l info --concurrency=4
-    <<: *django-service
-
-  celery_beat:
-    command: celery -A config beat -l info
-    <<: *django-service
-
-  celery_flower:
-    command: celery -A config flower --port=5555
-    <<: *django-service
-    ports:
-      - "5555:5555"
-    profiles:
-      - flower
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-
-  postgres:
-    image: postgres:latest
-    environment:
-      <<: *postgres-env
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
 
 volumes:
   django_static:
   django_media:
   postgres_data:
+  redis_data:
