@@ -40,4 +40,7 @@ class Film(models.Model):
         string.
         """
 
+        if self.release_date is None:
+            return self.title
+
         return f"{self.title} ({self.release_date.year})"

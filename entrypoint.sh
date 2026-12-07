@@ -1,7 +1,7 @@
 #!/bin/sh
 
 case $1 in
-    bash|sh|celery|gunicorn|tox)
+    bash|sh|celery|gunicorn|prefect|tox)
       exec "$@";;
     runserver)
       if [ "$DEPLOYMENT_ENVIRONMENT" = "local" ]; then

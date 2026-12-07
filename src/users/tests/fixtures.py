@@ -1,4 +1,5 @@
 import pytest
+
 from users.tests.factories import UserFactory
 
 

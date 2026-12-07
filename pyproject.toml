@@ -23,6 +23,8 @@ dependencies = [
     "pydantic>=2.11.4,<3",
     "pycountry>=24.6.1,<25",
     "more-itertools>=10.7.0,<11",
+    "prefect>=3,<4",
+    "prefect-django",
 ]
 
 [dependency-groups]
@@ -39,3 +41,11 @@ dev = [
 
 [tool.uv]
 package = false
+
+[tool.uv.workspace]
+members = [
+    "packages/prefect-django",
+]
+
+[tool.uv.sources]
+prefect-django = { workspace = true }

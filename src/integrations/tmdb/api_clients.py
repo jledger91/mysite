@@ -5,15 +5,23 @@ import logging
 from typing import TYPE_CHECKING, Any, Iterator
 from urllib.parse import urlencode
 
-import pycountry
 import requests
 from django.conf import settings
+
 from integrations.tmdb.rate_limiter import tmdb_rate_limit
 
 if TYPE_CHECKING:
     from requests import Response
 
 logger = logging.getLogger(__name__)
+
+# TMDB refuses any page above 500 on paginated endpoints, so at most
+# 500 * 20 = 10,000 results can be read for a single query.
+MAX_PAGES = 500
+MAX_RESULTS = MAX_PAGES * 20
+
+# /movie/changes accepts a window of at most 14 days.
+MAX_CHANGES_WINDOW_DAYS = 14
 
 
 class TmdbApiClient:
@@ -37,7 +45,7 @@ class TmdbApiClient:
         raise_status_exception: bool = True,
         **kwargs,
     ) -> dict | Response:
-        logger.info(f"{method} - {endpoint}?{urlencode(kwargs.get("params", {}))}")
+        logger.debug(f"{method} - {endpoint}?{urlencode(kwargs.get('params', {}))}")
 
         response = self.session.request(method, f"{self.base_url}{endpoint}", **kwargs)
 
@@ -50,56 +58,35 @@ class TmdbApiClient:
         return response
 
     def exhaust_paginated_endpoint(
-        self, *args, params: dict[str, str | int | bool], **kwargs
+        self, method: str, endpoint: str, *, params: dict[str, Any]
     ) -> Iterator[list[dict[str, Any]]]:
-        page = 1
-        total_pages = None
+        first = self.request(method, endpoint, params={**params, "page": 1})
+        yield first["results"]
 
-        while total_pages is None or page < total_pages:
-            params["page"] = page
-            response = self.request(*args, params=params, **kwargs)
+        total_pages = min(first.get("total_pages") or 1, MAX_PAGES)
+        for page in range(2, total_pages + 1):
+            response = self.request(method, endpoint, params={**params, "page": page})
             yield response["results"]
 
-            total_pages = total_pages or response["total_pages"]
+    def discover_page(self, params: dict[str, Any], page: int = 1) -> dict[str, Any]:
+        return self.request("GET", "/discover/movie", params={**params, "page": page})
 
-            if not total_pages or page >= total_pages:
-                break
+    def get_changes(
+        self, start_date: datetime.date, end_date: datetime.date
+    ) -> Iterator[int]:
+        """Yields IDs of non-adult films changed within the (<= 14 day) window."""
 
-            page += 1
-
-    def get_films(
-        self, *, params: dict[str, str | int | bool] | None = None, **kwargs
-    ) -> Iterator[list[dict[str, Any]]]:
-        return self.exhaust_paginated_endpoint(
+        for page in self.exhaust_paginated_endpoint(
             "GET",
-            "/discover/movie",
+            "/movie/changes",
             params={
-                **(params or {}),
-                "include_adult": False,
-                "include_video": False,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
             },
-            **kwargs,
-        )
-
-    def get_all_films(
-        self, *, from_year: int | None = None, include_us: bool = True
-    ) -> Iterator[list[dict[str, Any]]]:
-        for year in reversed(
-            range(1888, (from_year or datetime.date.today().year) + 1)
         ):
-            countries = (
-                pycountry.countries if include_us else set(pycountry.countries) - {"us"}
-            )
-            for country in countries:
-                yield from self.get_films(
-                    params={
-                        "with_release_type": "3|2",
-                        "region": country.alpha_2,
-                        "with_origin_country": country.alpha_2,
-                        "primary_release_year": year,
-                        "sort_by": "popularity.desc",
-                    },
-                )
+            for item in page:
+                if not item.get("adult"):
+                    yield item["id"]
 
-    def get_film_detail(self, tmdb_id: int):
+    def get_film_detail(self, tmdb_id: int) -> dict[str, Any]:
         return self.request("GET", f"/movie/{tmdb_id}")

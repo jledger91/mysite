@@ -1,5 +1,6 @@
-from config.views import ConfigView
 from django.urls import include, path
+
+from config.views import ConfigView
 
 app_name = "api_v1"
 

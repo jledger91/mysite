@@ -2,6 +2,7 @@ import logging
 import random
 
 from django.contrib.auth.models import User
+
 from films.models import Film
 from films.tests.factories import FilmFactory
 from reviews.models import Review

@@ -1,6 +1,7 @@
 from django.urls import include, path
-from films.views import FilmsViewSet
 from rest_framework.routers import DefaultRouter
+
+from films.views import FilmsViewSet
 
 app_name = "films"
 

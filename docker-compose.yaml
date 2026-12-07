@@ -17,6 +17,9 @@ x-django-environment: &django-env
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
   TMDB_API_KEY: ${TMDB_API_KEY}
   TMDB_READ_ACCESS_TOKEN: ${TMDB_READ_ACCESS_TOKEN}
+  PREFECT_API_URL: http://prefect-server:4200/api
+  PREFECT_PLUGINS_ENABLED: "true"
+  PREFECT_PLUGINS_STRICT: "true"
 
 x-django-service: &django-service
   image: "mysite"
@@ -98,6 +101,33 @@ services:
     depends_on:
       - celery
 
+  prefect-server:
+    container_name: "prefect-server"
+    image: "mysite"
+    command: prefect server start --host 0.0.0.0 --port 4200
+    environment:
+      PREFECT_HOME: /prefect
+    ports:
+      - "0.0.0.0:4200:4200"
+    volumes:
+      - prefect_data:/prefect
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4200/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  prefect-worker:
+    container_name: "prefect-worker"
+    command: serve_tmdb_flows
+    <<: *django-service
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+      run-migrations:
+        condition: service_completed_successfully
+
   nginx:
     container_name: "nginx"
     image: nginx:latest
@@ -117,3 +147,4 @@ volumes:
   django_media:
   postgres_data:
   redis_data:
+  prefect_data:
