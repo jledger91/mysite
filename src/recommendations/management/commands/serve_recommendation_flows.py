@@ -2,7 +2,11 @@ from django.core.management.base import BaseCommand
 
 # The TMDB flows that add or change films. Named, not imported: embedding
 # reacts to their runs finishing, but the two don't depend on each other.
-TMDB_SYNC_FLOW_NAMES = ["tmdb-sync-changes", "tmdb-discover-films"]
+TMDB_SYNC_FLOW_NAMES = [
+    "tmdb-sync-changes",
+    "tmdb-discover-films",
+    "tmdb-backfill-details",
+]
 
 
 def build_deployments() -> list:

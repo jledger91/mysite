@@ -177,6 +177,10 @@ Films are synced from [TMDB](https://www.themoviedb.org/) by
   all must match).
 - **`tmdb-sync-changes/daily-changes`**: runs at 03:00 UTC every day. It upserts
   every film TMDB reports as changed since the last successful run.
+- **`tmdb-backfill-details/backfill`**: an on-demand backfill of details
+  (runtime, genres, and cast and crew credits) for films that so far have only
+  come from discover, most-voted first. Optional `min_votes` and `limit`; a
+  re-run resumes where the last one stopped.
 
 Each run's tasks, retries and logs are visible in the UI. Syncs are idempotent
 upserts keyed on `tmdb_id`, so they can safely be re-run.
@@ -187,6 +191,7 @@ Prefect UI:
 make sync-tmdb args="discover --country GB --year-from 2020 --year-to 2024"
 make sync-tmdb args="discover --language ko --genre 27"
 make sync-tmdb args="changes --start-date 2026-12-01"
+make sync-tmdb args="details --min-votes 1000 --limit 500"
 ```
 
 ### Tests

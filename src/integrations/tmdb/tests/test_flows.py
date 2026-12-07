@@ -4,15 +4,16 @@ from unittest import mock
 import pytest
 from requests import HTTPError
 
-from films.models import Film, Genre
+from films.models import Credit, Film, Genre
 from integrations.tmdb import flows
 from integrations.tmdb.filters import DiscoverFilters
+from people.models import Person
 
 PAGE_SIZE = 20
 GENRES = {28: "Action", 35: "Comedy", 878: "Science Fiction"}
 
 
-def _film(tmdb_id, release_date, country="GB", title=None, genre_ids=()):
+def _film(tmdb_id, release_date, country="GB", title=None, genre_ids=(), credits=None):
     return {
         "id": tmdb_id,
         "title": title or f"Film {tmdb_id}",
@@ -22,6 +23,8 @@ def _film(tmdb_id, release_date, country="GB", title=None, genre_ids=()):
         "poster_path": None,
         "overview": "",
         "genre_ids": list(genre_ids),
+        # Only detail responses carry credits; see get_film_detail.
+        "_credits": credits or {"cast": [], "crew": []},
         "popularity": 1.0,
         "vote_average": 5.0,
         "origin_country": [country],
@@ -66,7 +69,10 @@ class FakeTmdbApiClient:
         for film in self.films:
             if film["id"] == tmdb_id:
                 # Details give genre objects in place of `genre_ids`.
-                detail = {k: v for k, v in film.items() if k != "genre_ids"}
+                detail = {
+                    k: v for k, v in film.items() if k not in ("genre_ids", "_credits")
+                }
+                detail["credits"] = film["_credits"]
                 detail["genres"] = [
                     {"id": i, "name": GENRES.get(i, f"Genre {i}")}
                     for i in film["genre_ids"]
@@ -187,6 +193,131 @@ def test_sync_changes_syncs_genres_from_details(tmdb):
 
     # Detail responses name their genres, so they're created as needed.
     assert _genres(1) == ["Action", "Genre 12"]
+
+
+ALIEN_CREDITS = {
+    "cast": [
+        {"id": 10, "name": "Sigourney Weaver", "character": "Ripley", "order": 0},
+        {"id": 11, "name": "Tom Skerritt", "character": "Dallas", "order": 1},
+    ],
+    "crew": [
+        {"id": 20, "name": "Ridley Scott", "job": "Director"},
+        {"id": 21, "name": "Dan O'Bannon", "job": "Screenplay"},
+        {"id": 21, "name": "Dan O'Bannon", "job": "Story"},
+        {"id": 22, "name": "Someone", "job": "Gaffer"},
+    ],
+}
+
+
+def _credits(tmdb_id):
+    return list(
+        Credit.objects.filter(film__tmdb_id=tmdb_id)
+        .order_by("role", "billing_order", "person__name")
+        .values_list("person__name", "role", "character")
+    )
+
+
+def _sync_changed(tmdb, *ids):
+    tmdb.changed_ids = list(ids)
+    flows.sync_changes(
+        start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_sync_changes_syncs_credits(tmdb):
+    tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
+
+    _sync_changed(tmdb, 1)
+
+    assert _credits(1) == [
+        ("Sigourney Weaver", "actor", "Ripley"),
+        ("Tom Skerritt", "actor", "Dallas"),
+        ("Ridley Scott", "director", ""),
+        ("Dan O'Bannon", "writer", ""),
+    ]
+    assert Film.objects.get(tmdb_id=1).details_synced_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_resyncing_details_replaces_credits_and_updates_people(tmdb):
+    tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
+    _sync_changed(tmdb, 1)
+
+    tmdb.films = [
+        _film(
+            1,
+            datetime.date(1979, 5, 25),
+            credits={
+                "cast": [],
+                "crew": [{"id": 20, "name": "Sir Ridley Scott", "job": "Director"}],
+            },
+        )
+    ]
+    _sync_changed(tmdb, 1)
+
+    assert _credits(1) == [("Sir Ridley Scott", "director", "")]
+    # People outlive a film's credits; they may be credited elsewhere.
+    assert Person.objects.count() == 4
+
+
+@pytest.mark.django_db(transaction=True)
+def test_people_are_shared_across_films(tmdb):
+    tmdb.films = [
+        _film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS),
+        _film(
+            2,
+            datetime.date(1982, 6, 25),
+            credits={"crew": [{"id": 20, "name": "Ridley Scott", "job": "Director"}]},
+        ),
+    ]
+
+    _sync_changed(tmdb, 1, 2)
+
+    ridley = Person.objects.get(tmdb_id=20)
+    assert sorted(ridley.films.values_list("tmdb_id", flat=True)) == [1, 2]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_discover_leaves_credits_alone(tmdb):
+    tmdb.films = [_film(1, datetime.date(2020, 1, 1), credits=ALIEN_CREDITS)]
+    _sync_changed(tmdb, 1)
+
+    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+    assert len(_credits(1)) == 4
+    assert Film.objects.get(tmdb_id=1).details_synced_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_backfill_details_fetches_missing_details_most_voted_first(tmdb):
+    tmdb.films = [
+        {**_film(i, datetime.date(2020, 1, 1)), "vote_count": votes}
+        for i, votes in ((1, 5), (2, 500), (3, 50), (4, None))
+    ]
+    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+    tmdb.films[0]["_credits"] = ALIEN_CREDITS
+    fetched = []
+    original = tmdb.get_film_detail
+
+    def recording_detail(self, tmdb_id):
+        fetched.append(tmdb_id)
+        return original(self, tmdb_id)
+
+    with mock.patch.object(tmdb, "get_film_detail", recording_detail):
+        assert flows.backfill_details(limit=2) == 2
+        assert fetched == [2, 3]
+
+        assert flows.backfill_details(min_votes=1) == 1
+        assert fetched == [2, 3, 1]
+
+        assert flows.backfill_details() == 1
+        assert fetched == [2, 3, 1, 4]
+
+        assert flows.backfill_details() == 0
+
+    assert len(_credits(1)) == 4
+    assert not Film.objects.filter(details_synced_at__isnull=True).exists()
 
 
 @pytest.mark.django_db(transaction=True)

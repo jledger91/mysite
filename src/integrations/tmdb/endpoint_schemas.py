@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Iterable
 
 from django.db import transaction
+from django.utils import timezone
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
 UPSERT_FIELDS = [
@@ -17,6 +19,102 @@ UPSERT_FIELDS = [
     "vote_average",
     "vote_count",
 ]
+
+
+# Credits ---------------------------------------------------------------------
+
+# Top-billed actors kept per film.
+MAX_CAST = 20
+
+# TMDB's crew jobs that map onto a Credit.Role; other jobs aren't stored.
+CREW_JOB_ROLES = {
+    "Director": "director",
+    "Screenplay": "writer",
+    "Writer": "writer",
+    "Story": "writer",
+    "Novel": "writer",
+    "Author": "writer",
+    "Producer": "producer",
+    "Original Music Composer": "composer",
+    "Music": "composer",
+    "Director of Photography": "cinematographer",
+    "Editor": "editor",
+}
+ACTOR_ROLE = "actor"
+
+
+class TmdbPerson(BaseModel):
+    id: int
+    name: str
+    profile_path: str | None = None
+    popularity: float | None = None
+
+
+class TmdbCastCredit(TmdbPerson):
+    character: str = ""
+    order: int | None = None
+
+    @field_validator("character", mode="before")
+    @classmethod
+    def null_character_is_blank(cls, value):
+        return value or ""
+
+
+class TmdbCrewCredit(TmdbPerson):
+    job: str
+
+
+class TmdbCredits(BaseModel):
+    cast: list[TmdbCastCredit] = []
+    crew: list[TmdbCrewCredit] = []
+
+
+@dataclass
+class FilmCredit:
+    """One person's credit in one role, after collapsing TMDB's duplicates."""
+
+    person: TmdbPerson
+    role: str
+    character: str = ""
+    billing_order: int | None = None
+
+
+def collapse_credits(credits: TmdbCredits) -> list[FilmCredit]:
+    """
+    Picks the credits to store: the top `MAX_CAST` billed actors and crew in
+    the jobs `CREW_JOB_ROLES` maps, one credit per person and role. An actor
+    playing several characters becomes one credit, "A / B"; a writer credited
+    for both Screenplay and Story becomes one writer credit.
+    """
+
+    merged: dict[tuple[int, str], FilmCredit] = {}
+
+    cast = sorted(
+        credits.cast,
+        key=lambda c: (c.order is None, c.order if c.order is not None else 0),
+    )
+    for credit in cast:
+        key = (credit.id, ACTOR_ROLE)
+        if key not in merged:
+            if len(merged) == MAX_CAST:
+                continue
+            merged[key] = FilmCredit(
+                person=credit, role=ACTOR_ROLE, billing_order=credit.order
+            )
+        existing = merged[key]
+        characters = [c for c in existing.character.split(" / ") if c]
+        if credit.character and credit.character not in characters:
+            existing.character = " / ".join([*characters, credit.character])
+
+    for credit in credits.crew:
+        role = CREW_JOB_ROLES.get(credit.job)
+        if role is not None:
+            merged.setdefault((credit.id, role), FilmCredit(person=credit, role=role))
+
+    return list(merged.values())
+
+
+# Films -----------------------------------------------------------------------
 
 
 class TmdbGenre(BaseModel):
@@ -68,6 +166,8 @@ class TmdbFilmDetail(TmdbDiscoverFilm):
     runtime: int | None = None
     # Detail responses give `genres: [{id, name}]` instead of `genre_ids`.
     genres: list[TmdbGenre] = []
+    # Present when requested with `append_to_response=credits`.
+    credits: TmdbCredits = TmdbCredits()
 
     @model_validator(mode="after")
     def fill_genre_ids(self):
@@ -79,6 +179,7 @@ class TmdbFilmDetail(TmdbDiscoverFilm):
         return {
             **super().to_django_model_defaults(),
             "duration": timedelta(minutes=self.runtime) if self.runtime else None,
+            "details_synced_at": timezone.now(),
         }
 
 
@@ -138,11 +239,65 @@ def _set_film_genres(film_pks: dict[int, int], films: Iterable[TmdbDiscoverFilm]
     )
 
 
+def upsert_people(people: Iterable[TmdbPerson]) -> dict[int, int]:
+    """
+    Inserts new people and refreshes existing ones, keyed on `tmdb_id`.
+    Returns each person's pk by TMDB ID.
+    """
+
+    from people.models import Person
+
+    by_id = {person.id: person for person in people}
+    upserted = Person.objects.bulk_create(
+        [
+            Person(
+                tmdb_id=person.id,
+                name=person.name[:200],
+                profile=person.profile_path,
+                popularity=person.popularity,
+            )
+            for person in by_id.values()
+        ],
+        update_conflicts=True,
+        unique_fields=["tmdb_id"],
+        update_fields=["name", "profile", "popularity"],
+    )
+    return {person.tmdb_id: person.pk for person in upserted}
+
+
+def _set_film_credits(film_pks: dict[int, int], films: Iterable[TmdbFilmDetail]):
+    """Replaces each film's credits with TMDB's."""
+
+    from films.models import Credit
+
+    credits_by_film = {film.id: collapse_credits(film.credits) for film in films}
+    person_pks = upsert_people(
+        credit.person for credits in credits_by_film.values() for credit in credits
+    )
+
+    Credit.objects.filter(
+        film_id__in=[film_pks[tmdb_id] for tmdb_id in credits_by_film]
+    ).delete()
+    Credit.objects.bulk_create(
+        [
+            Credit(
+                film_id=film_pks[tmdb_id],
+                person_id=person_pks[credit.person.id],
+                role=credit.role,
+                character=credit.character[:300],
+                billing_order=credit.billing_order,
+            )
+            for tmdb_id, credits in credits_by_film.items()
+            for credit in credits
+        ]
+    )
+
+
 @transaction.atomic
 def upsert_films(films: list[TmdbDiscoverFilm]) -> int:
     """
     Inserts new films and refreshes existing ones, keyed on `tmdb_id`,
-    along with their genres.
+    along with their genres and, for detail results, their credits.
     """
 
     from films.models import Film
@@ -155,7 +310,7 @@ def upsert_films(films: list[TmdbDiscoverFilm]) -> int:
 
     update_fields = list(UPSERT_FIELDS)
     if all(isinstance(film, TmdbFilmDetail) for film in by_id.values()):
-        update_fields.append("duration")
+        update_fields += ["duration", "details_synced_at"]
 
     upsert_genres(
         genre
@@ -174,6 +329,11 @@ def upsert_films(films: list[TmdbDiscoverFilm]) -> int:
         unique_fields=["tmdb_id"],
         update_fields=update_fields,
     )
-    _set_film_genres({film.tmdb_id: film.pk for film in upserted}, by_id.values())
+    film_pks = {film.tmdb_id: film.pk for film in upserted}
+    _set_film_genres(film_pks, by_id.values())
+    _set_film_credits(
+        film_pks,
+        [film for film in by_id.values() if isinstance(film, TmdbFilmDetail)],
+    )
 
     return len(by_id)

@@ -12,6 +12,7 @@ urlpatterns = [
         "letterboxd/",
         include("integrations.letterboxd.urls", namespace="letterboxd"),
     ),
+    path("people/", include("people.urls", namespace="people")),
     path(
         "recommendations/",
         include("recommendations.urls", namespace="recommendations"),

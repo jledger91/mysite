@@ -70,7 +70,11 @@ def test_embed_films_deployment_runs_after_tmdb_syncs():
     assert trigger.expect == {"prefect.flow-run.Completed"}
     assert trigger.model_dump()["match_related"] == {
         "prefect.resource.role": "flow",
-        "prefect.resource.name": ["tmdb-sync-changes", "tmdb-discover-films"],
+        "prefect.resource.name": [
+            "tmdb-sync-changes",
+            "tmdb-discover-films",
+            "tmdb-backfill-details",
+        ],
     }
 
 
