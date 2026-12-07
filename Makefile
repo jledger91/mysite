@@ -4,15 +4,9 @@ include .env
 # =============================================================================
 
 DJANGO_RUN = $(call DOCKER_COMPOSE_RUN, django)
-
 DOCKER_COMPOSE = docker compose
-
 DOCKER_COMPOSE_EXEC = $(DOCKER_COMPOSE) exec $(1)
-
 DOCKER_COMPOSE_RUN = $(DOCKER_COMPOSE) run --rm $(1)
-
-NPM = cd frontend; npm
-
 POSTGRES_EXEC = $(call DOCKER_COMPOSE_EXEC, postgres)
 
 # COMMANDS
@@ -24,8 +18,6 @@ env:
 
 quick-install: \
 	env \
-	install-frontend \
-	build-frontend \
 	install-backend
 
 # Docker ----------------------------------------------------------------------
@@ -75,14 +67,3 @@ test:
 
 psql:
 	$(POSTGRES_EXEC) psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
-
-# React -----------------------------------------------------------------------
-
-build-frontend:
-	$(NPM) run build
-
-install-frontend:
-	$(NPM) ci
-
-start-frontend:
-	$(NPM) start
