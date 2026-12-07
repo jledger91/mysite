@@ -37,8 +37,7 @@ def import_ratings(user: User, ratings: list[LetterboxdRating]) -> ImportResult:
             reviewed.add(film.pk)
             reviews.append(Review(user=user, film=film, rating=rating.rating))
 
-    # bulk_create doesn't send post_save, so this doesn't queue a
-    # recommendations refresh per review; the caller refreshes once.
+    # The caller refreshes recommendations once for the whole import.
     Review.objects.bulk_create(reviews)
     result.imported = len(reviews)
     return result

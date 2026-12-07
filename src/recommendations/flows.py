@@ -9,9 +9,9 @@ depends on TMDB: it embeds whatever is in the films table.
 
 from __future__ import annotations
 
-from django.db import close_old_connections
 from prefect import flow, get_run_logger, task
 
+from ext.django.db.connections import fresh_connections
 from recommendations.embeddings import embed_films as embed_film_batch
 from recommendations.embeddings import (
     films_needing_embeddings,
@@ -28,13 +28,10 @@ EMBED_BATCH_SIZE = 256
 def embed_batch(batch: int, batch_size: int) -> int:
     """Embeds the next `batch_size` films needing it; returns how many."""
 
-    close_old_connections()
-    try:
+    with fresh_connections():
         embedder = get_embedder()
         films = films_needing_embeddings(embedder.name)[:batch_size]
         return embed_film_batch(films, embedder)
-    finally:
-        close_old_connections()
 
 
 @flow(name=EMBED_FILMS_FLOW_NAME)

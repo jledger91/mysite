@@ -103,22 +103,17 @@ def test_recommendations_are_refreshed_once_per_import(
     film("Alien", 1979)
     film("Heat", 1995)
 
-    with (
-        mock.patch(
-            "integrations.letterboxd.tasks.generate_recommendations"
-        ) as generate,
-        mock.patch(
-            "recommendations.tasks.refresh_user_recommendations.delay"
-        ) as per_review,
-    ):
+    with mock.patch(
+        "recommendations.tasks.refresh_user_recommendations.delay"
+    ) as refresh:
         upload(
             client,
             ratings_csv(("Alien", "1979", "4"), ("Heat", "1995", "4")),
             capture=django_capture_on_commit_callbacks,
         )
 
-    generate.assert_called_once_with(user)
-    per_review.assert_not_called()
+    # Once for the import, not once per review.
+    refresh.assert_called_once_with(user.pk)
 
 
 @pytest.mark.django_db

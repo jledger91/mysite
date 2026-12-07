@@ -6,7 +6,7 @@ from django.utils import timezone
 from integrations.letterboxd.exports import LetterboxdRating
 from integrations.letterboxd.importers import import_ratings
 from integrations.letterboxd.models import LetterboxdImport
-from recommendations.engine import generate_recommendations
+from recommendations.services import queue_refresh
 
 
 def queue_letterboxd_import(
@@ -45,5 +45,6 @@ def run_letterboxd_import(import_id: int) -> None:
     job.completed_at = timezone.now()
     job.save()
 
+    # Once for the whole import, not per review.
     if result.imported:
-        generate_recommendations(job.user)
+        queue_refresh(job.user_id)

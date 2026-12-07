@@ -52,7 +52,8 @@ def test_refresh_regenerates_recommendations(client, user, catalogue):
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
     client.get(LIST_URL)
     recommended = catalogue["space"][1]
-    # Watching a film deletes its recommendation, without regenerating.
+    # Watching a film deletes its recommendation; the refresh it queues
+    # isn't run here, as the test transaction never commits.
     user.watched_films.create(film=recommended)
 
     response = client.post(REFRESH_URL)

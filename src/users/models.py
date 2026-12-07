@@ -15,13 +15,3 @@ class WatchedFilm(models.Model):
 
     class Meta:
         unique_together = ("film", "user")
-
-    def save(self, *args, delete_recommendation: bool = True, **kwargs):
-        is_creating = self._state.adding
-
-        super().save(*args, **kwargs)
-
-        if is_creating and delete_recommendation:
-            from recommendations.models import Recommendation
-
-            Recommendation.objects.filter(film=self.film, user=self.user).delete()
