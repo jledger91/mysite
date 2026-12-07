@@ -20,9 +20,10 @@ class RecommendationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     def get_queryset(self):
         return (
-            Recommendation.objects.filter(user=self.request.user)
-            .select_related("film")
-            .prefetch_related("film__genres")
+            Recommendation.objects.filter(user=self.request.user).select_related("film")
+            # FilmSerializer nests genres and credits, with each credit's
+            # person: without these, each film costs a query per credit.
+            .prefetch_related("film__genres", "film__credits__person")
         )
 
     def list(self, request: Request, *args, **kwargs) -> Response:

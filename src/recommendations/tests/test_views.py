@@ -61,3 +61,26 @@ def test_refresh_regenerates_recommendations(client, user, catalogue):
     films = [r["film"]["id"] for r in response.json()["results"]]
     assert recommended.pk not in films
     assert len(films) == 10
+
+
+@pytest.mark.django_db
+def test_listing_recommendations_does_not_query_per_film(
+    client, user, catalogue, django_assert_max_num_queries
+):
+    from people.tests.factories import CreditFactory
+
+    client.force_login(user)
+    ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
+    for films in catalogue.values():
+        for film in films:
+            CreditFactory.create_batch(3, film=film)
+    generate_recommendations(user)
+
+    # Session, user, count, page, genres, credits and people: a fixed number
+    # however many films and credits are on the page.
+    with django_assert_max_num_queries(10):
+        response = client.get(LIST_URL)
+
+    assert response.status_code == 200
+    assert response.json()["count"] > 1
+    assert all(r["film"]["credits"] for r in response.json()["results"])
