@@ -78,8 +78,10 @@ starts nginx automatically.
 Django apps live in `src/`:
 
 - `authentication`, `users`: accounts, login and tokens.
-- `films`, `people`, `reviews`: the core models and their API.
-- `recommendations`: the recommendation engine, recommenders and embeddings.
+- `films`, `people`, `reviews`: the core models and their API. How film
+  search and its indexes work is in [`src/films/README.md`](src/films/README.md).
+- `recommendations`: the recommendation engine, recommenders and embeddings,
+  explained in [`src/recommendations/README.md`](src/recommendations/README.md).
 - `integrations/tmdb`: the TMDB API client and Prefect sync flows.
 - `integrations/letterboxd`: Letterboxd ratings import.
 - `demo`: sample data generation.
