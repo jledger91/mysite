@@ -26,7 +26,7 @@ jobs:
         run: uvx prek run --all-files --show-diff-on-failure
 
       # Only the dev group, which pins flake8: skips the PyTorch download.
-      # Config comes from the [flake8] section of src/tox.ini.
+      # Config comes from src/.flake8.
       - name: Run flake8
         working-directory: src
         run: uv run --locked --only-group dev flake8
@@ -53,6 +53,9 @@ jobs:
 
     env:
       POSTGRES_HOST: localhost
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
 
     steps:
       - uses: actions/checkout@v4
@@ -70,4 +73,4 @@ jobs:
 
       - name: Run tests
         working-directory: src
-        run: uv run tox -e py313
+        run: uv run pytest

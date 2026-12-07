@@ -1,0 +1,9 @@
+[flake8]
+exclude =
+    */tests/*
+    manage.py
+    */migrations/*
+    config/settings/*
+ignore =
+    E501
+    W503

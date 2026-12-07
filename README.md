@@ -231,16 +231,17 @@ Admins can also upload an export for any user from the admin site.
 
 ### Tests
 
-To run the test suite (pytest with coverage, then flake8) with tox, use:
+To run the test suite with pytest and coverage, use:
 ```
 make test
 ```
 
-To pass arguments to tox, use `f`, e.g. to run only the pytest environment
-against one app:
+To pass arguments to pytest, use `f`, e.g. to run one app's tests:
 ```
-make test f="-e py313 -- recommendations"
+make test f="recommendations"
 ```
+
+flake8 runs in CI with the config in `src/.flake8`.
 
 ### Pre-commit Hooks
 
