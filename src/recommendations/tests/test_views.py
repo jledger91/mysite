@@ -1,6 +1,7 @@
 import pytest
 from django.urls import reverse
 
+from people.tests.factories import CreditFactory
 from recommendations.engine import generate_recommendations
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
@@ -31,13 +32,12 @@ def test_recommendations_are_generated_on_first_request(user_client, user, catal
     assert "genres" in first["film"]
 
 
-def test_users_only_see_their_own_recommendations(client, user, catalogue):
+def test_users_only_see_their_own_recommendations(user_client, user, catalogue):
     other = UserFactory(username="other")
     ReviewFactory(user=other, film=catalogue["space"][0], rating=9)
     generate_recommendations(other)
-    client.force_login(user)
 
-    response = client.get(LIST_URL)
+    response = user_client.get(LIST_URL)
 
     # `user` has no reviews and the catalogue has no popular films.
     assert response.json()["count"] == 0
@@ -60,11 +60,8 @@ def test_refresh_regenerates_recommendations(user_client, user, catalogue):
 
 
 def test_listing_recommendations_does_not_query_per_film(
-    client, user, catalogue, django_assert_max_num_queries
+    user_client, user, catalogue, django_assert_max_num_queries
 ):
-    from people.tests.factories import CreditFactory
-
-    client.force_login(user)
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
     for films in catalogue.values():
         for film in films:
@@ -74,7 +71,7 @@ def test_listing_recommendations_does_not_query_per_film(
     # Session, user, count, page, genres, credits and people: a fixed number
     # however many films and credits are on the page.
     with django_assert_max_num_queries(10):
-        response = client.get(LIST_URL)
+        response = user_client.get(LIST_URL)
 
     assert response.status_code == 200
     assert response.json()["count"] > 1

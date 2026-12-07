@@ -1,7 +1,10 @@
 import pytest
 from django.urls import reverse
 
+from films.models import Credit
 from films.tests.factories import FilmFactory
+from people.tests.factories import CreditFactory, PersonFactory
+from reviews.tests.factories import ReviewFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -122,9 +125,6 @@ def test_films_delete_as_staff_user(client, staff):
 
 
 def test_films_list_their_credits(client):
-    from films.models import Credit
-    from people.tests.factories import CreditFactory
-
     credit = CreditFactory(
         role=Credit.Role.ACTOR,
         character="Ripley",
@@ -146,9 +146,6 @@ def test_films_list_their_credits(client):
 
 
 def test_films_can_be_filtered_by_person_and_role(client):
-    from films.models import Credit
-    from people.tests.factories import CreditFactory, PersonFactory
-
     clint = PersonFactory(name="Clint Eastwood")
     directed_and_starred = CreditFactory(person=clint, role=Credit.Role.DIRECTOR).film
     CreditFactory(person=clint, film=directed_and_starred, role=Credit.Role.ACTOR)
@@ -169,9 +166,6 @@ def test_films_can_be_filtered_by_person_and_role(client):
 
 
 def test_listing_films_does_not_query_per_film(client, django_assert_max_num_queries):
-    from people.tests.factories import CreditFactory
-    from reviews.tests.factories import ReviewFactory
-
     for film in FilmFactory.create_batch(5, poster=None):
         CreditFactory.create_batch(3, film=film)
         ReviewFactory.create_batch(2, film=film)

@@ -149,11 +149,10 @@ def test_imports_require_authentication(client):
     assert response.status_code == 403
 
 
-def test_users_only_see_their_own_imports(client, user):
+def test_users_only_see_their_own_imports(user_client, user):
     LetterboxdImport.objects.create(user=UserFactory(username="other"))
     mine = LetterboxdImport.objects.create(user=user)
-    client.force_login(user)
 
-    response = client.get(IMPORTS_URL)
+    response = user_client.get(IMPORTS_URL)
 
     assert [job["id"] for job in response.json()["results"]] == [mine.pk]

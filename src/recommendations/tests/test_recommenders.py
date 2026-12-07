@@ -1,7 +1,9 @@
 import numpy as np
 import pytest
 
+from films.models import Credit
 from films.tests.factories import FilmFactory
+from people.tests.factories import PersonFactory
 from recommendations.engine import generate_recommendations
 from recommendations.recommenders import Recommender
 from recommendations.recommenders.base import rating_weight
@@ -167,9 +169,6 @@ def test_recommenders_must_declare_a_strategy():
 
 
 def test_personal_recommenders_are_blended(catalogue):
-    from films.models import Credit
-    from people.tests.factories import PersonFactory
-
     user = UserFactory()
     liked = catalogue["space"][0]
     director = PersonFactory(name="Jo Director")
