@@ -2,7 +2,6 @@ from unittest import mock
 
 import pytest
 from django.core.management import call_command
-from prefect.testing.utilities import prefect_test_harness
 
 from films.tests.factories import FilmFactory
 from recommendations import flows
@@ -10,55 +9,50 @@ from recommendations.management.commands.serve_recommendation_flows import (
     build_deployments,
 )
 from recommendations.models import FilmEmbedding
-from recommendations.tests.conftest import SPACE, make_film
+from recommendations.tests.helpers import SPACE, make_film
 from reviews.models import Review
 from users.tests.factories import UserFactory
 
-
-@pytest.fixture(autouse=True, scope="module")
-def prefect_harness():
-    with prefect_test_harness():
-        yield
+pytestmark = pytest.mark.usefixtures("prefect_harness")
 
 
 def liked_space_film_by(user):
     film = make_film(SPACE, "space liked")
-    # bulk_create skips the review signal, so nothing refreshes yet.
+    # Saved directly, not through the API, so nothing refreshes yet.
     Review.objects.bulk_create([Review(user=user, film=film, rating=9)])
     return film
 
 
 @pytest.mark.django_db(transaction=True)
-def test_embed_films_embeds_in_batches_then_refreshes():
-    user = UserFactory()
-    liked_space_film_by(user)
-    new = [make_film(SPACE, f"space {i}") for i in range(3)]
+class TestEmbedFilms:
+    """The `embed_films` flow."""
 
-    assert flows.embed_films(batch_size=2) == 4
+    def test_embeds_in_batches_then_refreshes(self):
+        user = UserFactory()
+        liked_space_film_by(user)
+        new = [make_film(SPACE, f"space {i}") for i in range(3)]
 
-    assert FilmEmbedding.objects.count() == 4
-    recommended = set(user.recommendations.values_list("film_id", flat=True))
-    assert {film.pk for film in new} <= recommended
+        assert flows.embed_films(batch_size=2) == 4
 
+        assert FilmEmbedding.objects.count() == 4
+        recommended = set(user.recommendations.values_list("film_id", flat=True))
+        assert {film.pk for film in new} <= recommended
 
-@pytest.mark.django_db(transaction=True)
-def test_embed_films_can_skip_the_refresh():
-    user = UserFactory()
-    liked_space_film_by(user)
+    def test_can_skip_the_refresh(self):
+        user = UserFactory()
+        liked_space_film_by(user)
 
-    assert flows.embed_films(refresh=False) == 1
-    assert not user.recommendations.exists()
+        assert flows.embed_films(refresh=False) == 1
+        assert not user.recommendations.exists()
 
+    def test_does_not_refresh_when_nothing_changed(self):
+        FilmFactory(poster=None)
+        flows.embed_films(refresh=False)
 
-@pytest.mark.django_db(transaction=True)
-def test_embed_films_does_not_refresh_when_nothing_changed():
-    FilmFactory(poster=None)
-    flows.embed_films(refresh=False)
+        with mock.patch.object(flows.refresh_all_recommendations, "delay") as refresh:
+            assert flows.embed_films() == 0
 
-    with mock.patch.object(flows.refresh_all_recommendations, "delay") as refresh:
-        assert flows.embed_films() == 0
-
-    refresh.assert_not_called()
+        refresh.assert_not_called()
 
 
 def test_embed_films_deployment_runs_after_tmdb_syncs():

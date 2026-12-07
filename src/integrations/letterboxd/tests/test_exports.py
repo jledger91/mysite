@@ -4,7 +4,7 @@ import zipfile
 import pytest
 
 from integrations.letterboxd.exports import InvalidExport, read_ratings
-from integrations.letterboxd.tests.conftest import export_zip, ratings_csv
+from integrations.letterboxd.tests.helpers import export_zip, ratings_csv
 
 
 def read(data: bytes):

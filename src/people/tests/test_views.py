@@ -5,12 +5,12 @@ from django.urls import reverse
 
 from films.models import Credit
 from people.tests.factories import CreditFactory, PersonFactory
-from users.tests.fixtures import staff
+
+pytestmark = pytest.mark.django_db
 
 LIST_URL = reverse("api:people:people-list")
 
 
-@pytest.mark.django_db
 def test_people_are_listed_with_their_credits(client):
     ridley = PersonFactory(name="Ridley Scott")
     alien = CreditFactory(
@@ -38,7 +38,6 @@ def test_people_are_listed_with_their_credits(client):
     ]
 
 
-@pytest.mark.django_db
 def test_people_can_be_filtered_by_name(client):
     PersonFactory(name="Sigourney Weaver")
     PersonFactory(name="Tom Skerritt")
@@ -48,7 +47,6 @@ def test_people_can_be_filtered_by_name(client):
     assert [p["name"] for p in response.json()["results"]] == ["Sigourney Weaver"]
 
 
-@pytest.mark.django_db
 def test_people_are_read_only(client, staff):
     client.force_login(staff)
 

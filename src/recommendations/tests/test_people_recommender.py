@@ -8,6 +8,8 @@ from recommendations.recommenders.people import PeopleRecommender, credit_weight
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
 
+pytestmark = pytest.mark.django_db
+
 Role = Credit.Role
 
 
@@ -55,7 +57,6 @@ def test_credit_weights(role, order, weight):
     assert credit_weight(role, order) == pytest.approx(weight)
 
 
-@pytest.mark.django_db
 def test_recommends_other_films_by_people_the_user_likes(ridley):
     user = UserFactory()
     ReviewFactory(user=user, film=film((ridley, Role.DIRECTOR)), rating=9)
@@ -68,7 +69,6 @@ def test_recommends_other_films_by_people_the_user_likes(ridley):
     assert rec.reason == "Directed by Ridley Scott"
 
 
-@pytest.mark.django_db
 def test_reasons_name_a_close_second_person(ridley, sigourney):
     user = UserFactory()
     ReviewFactory(
@@ -83,7 +83,6 @@ def test_reasons_name_a_close_second_person(ridley, sigourney):
     assert rec.reason == "Directed by Ridley Scott, starring Sigourney Weaver"
 
 
-@pytest.mark.django_db
 def test_lead_roles_count_for_more_than_bit_parts(sigourney):
     user = UserFactory()
     ReviewFactory(user=user, film=film((sigourney, Role.ACTOR, 0)), rating=9)
@@ -93,7 +92,6 @@ def test_lead_roles_count_for_more_than_bit_parts(sigourney):
     assert [c.film_id for c in recommend(user)] == [lead.pk, cameo.pk]
 
 
-@pytest.mark.django_db
 def test_disliked_people_count_against_a_film(ridley, sigourney):
     user = UserFactory()
     ReviewFactory(user=user, film=film((ridley, Role.DIRECTOR)), rating=8)
@@ -104,7 +102,6 @@ def test_disliked_people_count_against_a_film(ridley, sigourney):
     assert [c.film_id for c in recommend(user)] == [without.pk]
 
 
-@pytest.mark.django_db
 def test_excluded_films_and_users_without_liked_people(ridley):
     user = UserFactory()
     assert recommend(user) == []

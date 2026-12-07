@@ -4,10 +4,11 @@ from django.urls import reverse
 from films.tests.factories import FilmFactory
 from users.tests.factories import UserFactory
 
+pytestmark = pytest.mark.django_db
+
 CHANGELIST_URL = reverse("admin:auth_user_changelist")
 
 
-@pytest.mark.django_db
 def test_refresh_recommendations_action_refreshes_only_selected_users(admin_client):
     selected = UserFactory(username="selected")
     unselected = UserFactory(username="unselected")
@@ -30,7 +31,6 @@ def test_refresh_recommendations_action_refreshes_only_selected_users(admin_clie
     assert list(unselected.recommendations.values_list("film", flat=True)) == [old.pk]
 
 
-@pytest.mark.django_db
 def test_user_admin_still_lists_users(admin_client):
     UserFactory(username="someone")
 

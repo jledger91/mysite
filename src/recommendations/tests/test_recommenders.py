@@ -6,10 +6,12 @@ from recommendations.engine import generate_recommendations
 from recommendations.recommenders import Recommender
 from recommendations.recommenders.base import rating_weight
 from recommendations.recommenders.content import _mmr
-from recommendations.tests.conftest import embed_all
+from recommendations.tests.helpers import embed_all
 from reviews.tests.factories import ReviewFactory
 from users.models import WatchedFilm
 from users.tests.factories import UserFactory
+
+pytestmark = pytest.mark.django_db
 
 
 def recommended_ids(user):
@@ -27,7 +29,6 @@ def test_rating_weight_is_centred_on_five(rating, weight):
     assert rating_weight(rating) == pytest.approx(weight)
 
 
-@pytest.mark.django_db
 def test_recommends_films_like_the_ones_the_user_rated_highly(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
@@ -37,7 +38,6 @@ def test_recommends_films_like_the_ones_the_user_rated_highly(catalogue):
     assert set(top_three) == ids(catalogue["space"][1:])
 
 
-@pytest.mark.django_db
 def test_higher_ratings_pull_harder(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=10)
@@ -48,7 +48,6 @@ def test_higher_ratings_pull_harder(catalogue):
     assert set(top_three) == ids(catalogue["space"][1:])
 
 
-@pytest.mark.django_db
 def test_low_ratings_push_away(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=8)
@@ -63,7 +62,6 @@ def test_low_ratings_push_away(catalogue):
     assert last_heist < first_romance
 
 
-@pytest.mark.django_db
 def test_reviewed_and_watched_films_are_not_recommended(catalogue):
     user = UserFactory()
     reviewed = catalogue["space"][0]
@@ -77,7 +75,6 @@ def test_reviewed_and_watched_films_are_not_recommended(catalogue):
     assert watched.pk not in recommended
 
 
-@pytest.mark.django_db
 def test_reasons_name_the_rated_film_a_pick_resembles(catalogue):
     user = UserFactory()
     space, heist = catalogue["space"][0], catalogue["heist"][0]
@@ -91,7 +88,6 @@ def test_reasons_name_the_rated_film_a_pick_resembles(catalogue):
             assert rec.reason == f"Because you rated {heist} 8/10"
 
 
-@pytest.mark.django_db
 def test_reasons_name_a_second_film_that_contributed_nearly_as_much(catalogue):
     user = UserFactory()
     loved, liked, barely = catalogue["space"][:3]
@@ -106,7 +102,6 @@ def test_reasons_name_a_second_film_that_contributed_nearly_as_much(catalogue):
     assert rec.reason == f"Because you rated {loved} 10/10 and {liked} 8/10"
 
 
-@pytest.mark.django_db
 def test_users_without_ratings_get_popular_films():
     user = UserFactory()
     obscure = FilmFactory(poster=None, vote_count=10, vote_average=9.9)
@@ -123,7 +118,6 @@ def test_users_without_ratings_get_popular_films():
     assert obscure.pk not in recommended_ids(user)
 
 
-@pytest.mark.django_db
 def test_users_who_only_dislike_films_get_popular_films(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=2)
@@ -134,7 +128,6 @@ def test_users_who_only_dislike_films_get_popular_films(catalogue):
     assert [(r.film_id, r.strategy) for r in recs] == [(popular.pk, "popular")]
 
 
-@pytest.mark.django_db
 def test_popular_films_fill_the_list_after_content_matches(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
@@ -173,7 +166,6 @@ def test_recommenders_must_declare_a_strategy():
                 return []
 
 
-@pytest.mark.django_db
 def test_personal_recommenders_are_blended(catalogue):
     from films.models import Credit
     from people.tests.factories import PersonFactory

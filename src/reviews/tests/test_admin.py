@@ -6,10 +6,11 @@ from django.urls import reverse
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
 
+pytestmark = pytest.mark.django_db
+
 CHANGELIST_URL = reverse("admin:reviews_review_changelist")
 
 
-@pytest.mark.django_db
 def test_bulk_deleting_reviews_refreshes_each_reviewer_once(
     admin_client, django_capture_on_commit_callbacks
 ):

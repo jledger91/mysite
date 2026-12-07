@@ -2,10 +2,10 @@ import pytest
 from django.urls import reverse
 
 from films.tests.factories import FilmFactory
-from users.tests.fixtures import staff, user
+
+pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.django_db
 def test_films_get_as_unauthenticated_user(client):
     film = FilmFactory(poster=None)
 
@@ -16,7 +16,6 @@ def test_films_get_as_unauthenticated_user(client):
     assert response.status_code == 200
 
 
-@pytest.mark.django_db
 def test_films_post_as_unauthenticated_user(client):
     film = {
         "title": "TestFilm",
@@ -28,21 +27,17 @@ def test_films_post_as_unauthenticated_user(client):
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
-def test_films_post_as_authenticated_user(client, user):
-    client.force_login(user)
-
+def test_films_post_as_authenticated_user(user_client):
     film = {
         "title": "TestFilm",
         "release_date": "2020-01-01",
         "duration": "02:30:00",
     }
 
-    response = client.post(reverse("api:films:films-list"), data=film)
+    response = user_client.post(reverse("api:films:films-list"), data=film)
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
 def test_films_post_as_staff_user(client, staff):
     client.force_login(staff)
 
@@ -56,7 +51,6 @@ def test_films_post_as_staff_user(client, staff):
     assert response.status_code == 201
 
 
-@pytest.mark.django_db
 def test_films_patch_as_unauthenticated_user(client):
     film = FilmFactory(poster=None)
 
@@ -72,17 +66,14 @@ def test_films_patch_as_unauthenticated_user(client):
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
-def test_films_patch_as_authenticated_user(client, user):
-    client.force_login(user)
-
+def test_films_patch_as_authenticated_user(user_client):
     film = FilmFactory(poster=None)
 
     film_edit = {
         "title": "TestFilmEdit",
     }
 
-    response = client.patch(
+    response = user_client.patch(
         reverse("api:films:films-detail", args=[film.pk]),
         data=film_edit,
         content_type="application/json",
@@ -90,7 +81,6 @@ def test_films_patch_as_authenticated_user(client, user):
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
 def test_films_patch_as_staff_user(client, staff):
     client.force_login(staff)
 
@@ -108,7 +98,6 @@ def test_films_patch_as_staff_user(client, staff):
     assert response.status_code == 200
 
 
-@pytest.mark.django_db
 def test_films_delete_as_unauthenticated_user(client):
     film = FilmFactory(poster=None)
 
@@ -116,17 +105,13 @@ def test_films_delete_as_unauthenticated_user(client):
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
-def test_films_delete_as_authenticated_user(client, user):
-    client.force_login(user)
-
+def test_films_delete_as_authenticated_user(user_client):
     film = FilmFactory(poster=None)
 
-    response = client.delete(reverse("api:films:films-detail", args=[film.pk]))
+    response = user_client.delete(reverse("api:films:films-detail", args=[film.pk]))
     assert response.status_code == 403
 
 
-@pytest.mark.django_db
 def test_films_delete_as_staff_user(client, staff):
     client.force_login(staff)
 
@@ -136,7 +121,6 @@ def test_films_delete_as_staff_user(client, staff):
     assert response.status_code == 204
 
 
-@pytest.mark.django_db
 def test_films_list_their_credits(client):
     from films.models import Credit
     from people.tests.factories import CreditFactory
@@ -161,7 +145,6 @@ def test_films_list_their_credits(client):
     ]
 
 
-@pytest.mark.django_db
 def test_films_can_be_filtered_by_person_and_role(client):
     from films.models import Credit
     from people.tests.factories import CreditFactory, PersonFactory
@@ -185,7 +168,6 @@ def test_films_can_be_filtered_by_person_and_role(client):
     ]
 
 
-@pytest.mark.django_db
 def test_listing_films_does_not_query_per_film(client, django_assert_max_num_queries):
     from people.tests.factories import CreditFactory
     from reviews.tests.factories import ReviewFactory

@@ -9,6 +9,8 @@ from integrations.tmdb import flows
 from integrations.tmdb.filters import DiscoverFilters
 from people.models import Person
 
+pytestmark = pytest.mark.usefixtures("prefect_harness")
+
 PAGE_SIZE = 20
 GENRES = {28: "Action", 35: "Comedy", 878: "Science Fiction"}
 
@@ -107,46 +109,76 @@ def test_plan_partitions_by_country_and_decade():
 
 
 @pytest.mark.django_db(transaction=True)
-def test_discover_films_syncs_only_matching_films(tmdb):
-    tmdb.films = [
-        *(
-            _film(i, datetime.date(2020, 1, 1) + datetime.timedelta(days=i))
-            for i in range(45)
-        ),
-        _film(1000, datetime.date(2020, 6, 1), country="FR"),
-        _film(1001, datetime.date(1999, 6, 1)),
-    ]
+class TestDiscoverFilms:
+    """The `discover_films` flow."""
 
-    total = flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+    def test_syncs_only_matching_films(self, tmdb):
+        tmdb.films = [
+            *(
+                _film(i, datetime.date(2020, 1, 1) + datetime.timedelta(days=i))
+                for i in range(45)
+            ),
+            _film(1000, datetime.date(2020, 6, 1), country="FR"),
+            _film(1001, datetime.date(1999, 6, 1)),
+        ]
 
-    assert total == 45
-    assert Film.objects.count() == 45
-    assert not Film.objects.filter(tmdb_id__in=[1000, 1001]).exists()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_discover_films_splits_ranges_over_the_result_cap(tmdb):
-    tmdb.films = [
-        _film(i, datetime.date(2020, 1, 1) + datetime.timedelta(days=i * 7))
-        for i in range(50)
-    ]
-
-    with mock.patch.object(flows, "MAX_RESULTS", 10):
         total = flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
-    assert total == 50
-    assert Film.objects.count() == 50
+        assert total == 45
+        assert Film.objects.count() == 45
+        assert not Film.objects.filter(tmdb_id__in=[1000, 1001]).exists()
 
+    def test_splits_ranges_over_the_result_cap(self, tmdb):
+        tmdb.films = [
+            _film(i, datetime.date(2020, 1, 1) + datetime.timedelta(days=i * 7))
+            for i in range(50)
+        ]
 
-@pytest.mark.django_db(transaction=True)
-def test_discover_films_updates_existing_films(tmdb):
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="Old title")]
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        with mock.patch.object(flows, "MAX_RESULTS", 10):
+            total = flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="New title")]
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        assert total == 50
+        assert Film.objects.count() == 50
 
-    assert list(Film.objects.values_list("tmdb_id", "title")) == [(1, "New title")]
+    def test_updates_existing_films(self, tmdb):
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="Old title")]
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="New title")]
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        assert list(Film.objects.values_list("tmdb_id", "title")) == [(1, "New title")]
+
+    def test_syncs_genres(self, tmdb):
+        tmdb.films = [
+            _film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878]),
+            _film(2, datetime.date(2020, 1, 2), genre_ids=[35, 99999]),
+        ]
+
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        assert Genre.objects.count() == 3
+        assert _genres(1) == ["Action", "Science Fiction"]
+        # Unknown to TMDB's genre list, so skipped.
+        assert _genres(2) == ["Comedy"]
+
+    def test_resyncing_a_film_replaces_its_genres(self, tmdb):
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878])]
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[35])]
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        assert _genres(1) == ["Comedy"]
+
+    def test_discover_leaves_credits_alone(self, tmdb):
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), credits=ALIEN_CREDITS)]
+        _sync_changed(tmdb, 1)
+
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+
+        assert len(_credits(1)) == 4
+        assert Film.objects.get(tmdb_id=1).details_synced_at is not None
 
 
 def _genres(tmdb_id):
@@ -156,43 +188,103 @@ def _genres(tmdb_id):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_discover_films_syncs_genres(tmdb):
-    tmdb.films = [
-        _film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878]),
-        _film(2, datetime.date(2020, 1, 2), genre_ids=[35, 99999]),
-    ]
+class TestSyncChanges:
+    """The `sync_changes` flow."""
 
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+    def test_syncs_genres_from_details(self, tmdb):
+        tmdb.genres = {}
+        tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 12])]
+        tmdb.changed_ids = [1]
 
-    assert Genre.objects.count() == 3
-    assert _genres(1) == ["Action", "Science Fiction"]
-    # Unknown to TMDB's genre list, so skipped.
-    assert _genres(2) == ["Comedy"]
+        flows.sync_changes(
+            start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
+        )
 
+        # Detail responses name their genres, so they're created as needed.
+        assert _genres(1) == ["Action", "Genre 12"]
 
-@pytest.mark.django_db(transaction=True)
-def test_resyncing_a_film_replaces_its_genres(tmdb):
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878])]
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+    def test_syncs_credits(self, tmdb):
+        tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
 
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[35])]
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        _sync_changed(tmdb, 1)
 
-    assert _genres(1) == ["Comedy"]
+        assert _credits(1) == [
+            ("Sigourney Weaver", "actor", "Ripley"),
+            ("Tom Skerritt", "actor", "Dallas"),
+            ("Ridley Scott", "director", ""),
+            ("Dan O'Bannon", "writer", ""),
+        ]
+        assert Film.objects.get(tmdb_id=1).details_synced_at is not None
 
+    def test_resyncing_details_replaces_credits_and_updates_people(self, tmdb):
+        tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
+        _sync_changed(tmdb, 1)
 
-@pytest.mark.django_db(transaction=True)
-def test_sync_changes_syncs_genres_from_details(tmdb):
-    tmdb.genres = {}
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 12])]
-    tmdb.changed_ids = [1]
+        tmdb.films = [
+            _film(
+                1,
+                datetime.date(1979, 5, 25),
+                credits={
+                    "cast": [],
+                    "crew": [{"id": 20, "name": "Sir Ridley Scott", "job": "Director"}],
+                },
+            )
+        ]
+        _sync_changed(tmdb, 1)
 
-    flows.sync_changes(
-        start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
-    )
+        assert _credits(1) == [("Sir Ridley Scott", "director", "")]
+        # People outlive a film's credits; they may be credited elsewhere.
+        assert Person.objects.count() == 4
 
-    # Detail responses name their genres, so they're created as needed.
-    assert _genres(1) == ["Action", "Genre 12"]
+    def test_people_are_shared_across_films(self, tmdb):
+        tmdb.films = [
+            _film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS),
+            _film(
+                2,
+                datetime.date(1982, 6, 25),
+                credits={
+                    "crew": [{"id": 20, "name": "Ridley Scott", "job": "Director"}]
+                },
+            ),
+        ]
+
+        _sync_changed(tmdb, 1, 2)
+
+        ridley = Person.objects.get(tmdb_id=20)
+        assert sorted(ridley.films.values_list("tmdb_id", flat=True)) == [1, 2]
+
+    def test_upserts_details(self, tmdb):
+        tmdb.films = [
+            _film(1, datetime.date(2020, 1, 1)),
+            _film(2, datetime.date(2021, 1, 1)),
+        ]
+        tmdb.changed_ids = [1, 2, 404]
+
+        total = flows.sync_changes(
+            start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
+        )
+
+        assert total == 2
+        assert Film.objects.get(tmdb_id=1).duration == datetime.timedelta(minutes=90)
+
+    def test_resumes_from_prefect_run_history(self, tmdb):
+        flows.sync_changes(
+            start_date=datetime.date(2030, 1, 1), end_date=datetime.date(2030, 1, 10)
+        )
+        # A later backfill of an older window doesn't rewind the cursor.
+        flows.sync_changes(
+            start_date=datetime.date(2029, 6, 1), end_date=datetime.date(2029, 6, 2)
+        )
+        tmdb.changes_windows.clear()
+
+        with mock.patch.object(
+            flows, "_today", return_value=datetime.date(2030, 1, 12)
+        ):
+            flows.sync_changes()
+
+        assert tmdb.changes_windows == [
+            (datetime.date(2030, 1, 10), datetime.date(2030, 1, 12))
+        ]
 
 
 ALIEN_CREDITS = {
@@ -225,134 +317,37 @@ def _sync_changed(tmdb, *ids):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_sync_changes_syncs_credits(tmdb):
-    tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
+class TestBackfillDetails:
+    """The `backfill_details` flow."""
 
-    _sync_changed(tmdb, 1)
+    def test_fetches_missing_details_most_voted_first(self, tmdb):
+        tmdb.films = [
+            {**_film(i, datetime.date(2020, 1, 1)), "vote_count": votes}
+            for i, votes in ((1, 5), (2, 500), (3, 50), (4, None))
+        ]
+        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        tmdb.films[0]["_credits"] = ALIEN_CREDITS
+        fetched = []
+        original = tmdb.get_film_detail
 
-    assert _credits(1) == [
-        ("Sigourney Weaver", "actor", "Ripley"),
-        ("Tom Skerritt", "actor", "Dallas"),
-        ("Ridley Scott", "director", ""),
-        ("Dan O'Bannon", "writer", ""),
-    ]
-    assert Film.objects.get(tmdb_id=1).details_synced_at is not None
+        def recording_detail(self, tmdb_id):
+            fetched.append(tmdb_id)
+            return original(self, tmdb_id)
 
+        with mock.patch.object(tmdb, "get_film_detail", recording_detail):
+            assert flows.backfill_details(limit=2) == 2
+            assert fetched == [2, 3]
 
-@pytest.mark.django_db(transaction=True)
-def test_resyncing_details_replaces_credits_and_updates_people(tmdb):
-    tmdb.films = [_film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS)]
-    _sync_changed(tmdb, 1)
+            assert flows.backfill_details(min_votes=1) == 1
+            assert fetched == [2, 3, 1]
 
-    tmdb.films = [
-        _film(
-            1,
-            datetime.date(1979, 5, 25),
-            credits={
-                "cast": [],
-                "crew": [{"id": 20, "name": "Sir Ridley Scott", "job": "Director"}],
-            },
-        )
-    ]
-    _sync_changed(tmdb, 1)
+            assert flows.backfill_details() == 1
+            assert fetched == [2, 3, 1, 4]
 
-    assert _credits(1) == [("Sir Ridley Scott", "director", "")]
-    # People outlive a film's credits; they may be credited elsewhere.
-    assert Person.objects.count() == 4
+            assert flows.backfill_details() == 0
 
-
-@pytest.mark.django_db(transaction=True)
-def test_people_are_shared_across_films(tmdb):
-    tmdb.films = [
-        _film(1, datetime.date(1979, 5, 25), credits=ALIEN_CREDITS),
-        _film(
-            2,
-            datetime.date(1982, 6, 25),
-            credits={"crew": [{"id": 20, "name": "Ridley Scott", "job": "Director"}]},
-        ),
-    ]
-
-    _sync_changed(tmdb, 1, 2)
-
-    ridley = Person.objects.get(tmdb_id=20)
-    assert sorted(ridley.films.values_list("tmdb_id", flat=True)) == [1, 2]
-
-
-@pytest.mark.django_db(transaction=True)
-def test_discover_leaves_credits_alone(tmdb):
-    tmdb.films = [_film(1, datetime.date(2020, 1, 1), credits=ALIEN_CREDITS)]
-    _sync_changed(tmdb, 1)
-
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
-
-    assert len(_credits(1)) == 4
-    assert Film.objects.get(tmdb_id=1).details_synced_at is not None
-
-
-@pytest.mark.django_db(transaction=True)
-def test_backfill_details_fetches_missing_details_most_voted_first(tmdb):
-    tmdb.films = [
-        {**_film(i, datetime.date(2020, 1, 1)), "vote_count": votes}
-        for i, votes in ((1, 5), (2, 500), (3, 50), (4, None))
-    ]
-    flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
-    tmdb.films[0]["_credits"] = ALIEN_CREDITS
-    fetched = []
-    original = tmdb.get_film_detail
-
-    def recording_detail(self, tmdb_id):
-        fetched.append(tmdb_id)
-        return original(self, tmdb_id)
-
-    with mock.patch.object(tmdb, "get_film_detail", recording_detail):
-        assert flows.backfill_details(limit=2) == 2
-        assert fetched == [2, 3]
-
-        assert flows.backfill_details(min_votes=1) == 1
-        assert fetched == [2, 3, 1]
-
-        assert flows.backfill_details() == 1
-        assert fetched == [2, 3, 1, 4]
-
-        assert flows.backfill_details() == 0
-
-    assert len(_credits(1)) == 4
-    assert not Film.objects.filter(details_synced_at__isnull=True).exists()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_sync_changes_upserts_details(tmdb):
-    tmdb.films = [
-        _film(1, datetime.date(2020, 1, 1)),
-        _film(2, datetime.date(2021, 1, 1)),
-    ]
-    tmdb.changed_ids = [1, 2, 404]
-
-    total = flows.sync_changes(
-        start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
-    )
-
-    assert total == 2
-    assert Film.objects.get(tmdb_id=1).duration == datetime.timedelta(minutes=90)
-
-
-@pytest.mark.django_db(transaction=True)
-def test_sync_changes_resumes_from_prefect_run_history(tmdb):
-    flows.sync_changes(
-        start_date=datetime.date(2030, 1, 1), end_date=datetime.date(2030, 1, 10)
-    )
-    # A later backfill of an older window doesn't rewind the cursor.
-    flows.sync_changes(
-        start_date=datetime.date(2029, 6, 1), end_date=datetime.date(2029, 6, 2)
-    )
-    tmdb.changes_windows.clear()
-
-    with mock.patch.object(flows, "_today", return_value=datetime.date(2030, 1, 12)):
-        flows.sync_changes()
-
-    assert tmdb.changes_windows == [
-        (datetime.date(2030, 1, 10), datetime.date(2030, 1, 12))
-    ]
+        assert len(_credits(1)) == 4
+        assert not Film.objects.filter(details_synced_at__isnull=True).exists()
 
 
 def test_sync_changes_windows_are_at_most_14_days(tmdb):

@@ -7,6 +7,8 @@ from recommendations.recommenders import Candidate, Recommender
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
 
+pytestmark = pytest.mark.django_db
+
 Strategy = Recommendation.Strategy
 
 
@@ -51,7 +53,6 @@ def blend(user, *recommenders, limit=20):
     ]
 
 
-@pytest.mark.django_db
 def test_films_several_recommenders_agree_on_rank_first(films):
     a, b, c, *_ = films
 
@@ -62,14 +63,12 @@ def test_films_several_recommenders_agree_on_rank_first(films):
     ]
 
 
-@pytest.mark.django_db
 def test_weights_shift_the_blend(films):
     a, b, *_ = films
 
     assert [pick[0] for pick in blend(UserFactory(), Fixed(a), Heavy(b))] == [b, a]
 
 
-@pytest.mark.django_db
 def test_picks_keep_the_reason_of_their_biggest_contributor(films):
     a, b, *_ = films
 
@@ -79,7 +78,6 @@ def test_picks_keep_the_reason_of_their_biggest_contributor(films):
     assert (pick.strategy, pick.reason) == ("people", Strategy.PEOPLE.label)
 
 
-@pytest.mark.django_db
 def test_fallbacks_only_fill_what_is_left(films):
     a, b, c, *_ = films
 
@@ -90,12 +88,10 @@ def test_fallbacks_only_fill_what_is_left(films):
     ]
 
 
-@pytest.mark.django_db
 def test_the_list_is_cut_to_the_limit(films):
     assert len(blend(UserFactory(), Fixed(*films), limit=3)) == 3
 
 
-@pytest.mark.django_db
 def test_seen_and_duplicate_films_are_dropped_even_if_proposed(films):
     user = UserFactory()
     reviewed, watched, a, b, _ = films
@@ -108,7 +104,6 @@ def test_seen_and_duplicate_films_are_dropped_even_if_proposed(films):
     ]
 
 
-@pytest.mark.django_db
 def test_generating_replaces_previous_recommendations(films):
     user = UserFactory()
     generate_recommendations(user, recommenders=[Fixed(films[0])])
