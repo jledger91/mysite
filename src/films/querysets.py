@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from django.contrib.postgres.search import (SearchQuery, SearchRank,
-                                            TrigramWordSimilarity)
+from django.contrib.postgres.search import (
+    SearchQuery,
+    SearchRank,
+    TrigramWordSimilarity,
+)
 from django.db import models
 from django.db.models import Case, F, FloatField, Q, Value, When
 from django.db.models.functions import Coalesce, Ln

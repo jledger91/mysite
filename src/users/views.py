@@ -7,11 +7,14 @@ from config.permissions import IsSelfOrReadOnly, IsSuperuser
 from recommendations.models import Recommendation
 from users.filters import UserFilter
 from users.models import WatchedFilm
-from users.serializers import (AddToWatchedSerializer,
-                               UserChangePasswordSerializer,
-                               UserCreateSerializer,
-                               UserRecommendationsSerializer, UserSerializer,
-                               UserWatchedFilmSerializer)
+from users.serializers import (
+    AddToWatchedSerializer,
+    UserChangePasswordSerializer,
+    UserCreateSerializer,
+    UserRecommendationsSerializer,
+    UserSerializer,
+    UserWatchedFilmSerializer,
+)
 
 
 class UserViewSet(viewsets.ModelViewSet):

@@ -20,19 +20,26 @@ from django.db import close_old_connections
 from more_itertools import chunked
 from prefect import flow, get_run_logger, task
 from prefect.client.orchestration import get_client
-from prefect.client.schemas.filters import (FlowFilter, FlowFilterName,
-                                            FlowRunFilter, FlowRunFilterState,
-                                            FlowRunFilterStateType)
+from prefect.client.schemas.filters import (
+    FlowFilter,
+    FlowFilterName,
+    FlowRunFilter,
+    FlowRunFilterState,
+    FlowRunFilterStateType,
+)
 from prefect.client.schemas.objects import StateType
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.futures import PrefectFuture, wait
 from prefect.task_runners import ThreadPoolTaskRunner
 from requests import HTTPError
 
-from integrations.tmdb.api_clients import (MAX_CHANGES_WINDOW_DAYS, MAX_PAGES,
-                                           MAX_RESULTS, TmdbApiClient)
-from integrations.tmdb.endpoint_schemas import (TmdbFilmDetail, parse_films,
-                                                upsert_films)
+from integrations.tmdb.api_clients import (
+    MAX_CHANGES_WINDOW_DAYS,
+    MAX_PAGES,
+    MAX_RESULTS,
+    TmdbApiClient,
+)
+from integrations.tmdb.endpoint_schemas import TmdbFilmDetail, parse_films, upsert_films
 from integrations.tmdb.filters import EARLIEST_YEAR, DiscoverFilters
 
 YEARS_PER_PARTITION = 10
