@@ -5,6 +5,8 @@ from django.core.management import call_command
 from films.models import Film
 from reviews.models import Review
 
+pytestmark = pytest.mark.django_db
+
 NUM_INSTANCES = {
     "films": 1,
     "reviews": 2,
@@ -12,13 +14,11 @@ NUM_INSTANCES = {
 }
 
 
-@pytest.mark.django_db
 def test_create_sample_data():
     call_command("createsampledata", **NUM_INSTANCES)
     assert_instance_counts()
 
 
-@pytest.mark.django_db
 def test_flush_and_create_sample_data():
     call_command("createsampledata", **NUM_INSTANCES)
     call_command(

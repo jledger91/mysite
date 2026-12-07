@@ -4,25 +4,23 @@ from django.urls import reverse
 from recommendations.engine import generate_recommendations
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
-from users.tests.fixtures import user
+
+pytestmark = pytest.mark.django_db
 
 LIST_URL = reverse("api:recommendations:recommendations-list")
 REFRESH_URL = reverse("api:recommendations:recommendations-refresh")
 
 
-@pytest.mark.django_db
 def test_recommendations_require_authentication(client):
     assert client.get(LIST_URL).status_code == 403
     assert client.post(REFRESH_URL).status_code == 403
 
 
-@pytest.mark.django_db
-def test_recommendations_are_generated_on_first_request(client, user, catalogue):
-    client.force_login(user)
+def test_recommendations_are_generated_on_first_request(user_client, user, catalogue):
     liked = catalogue["space"][0]
     ReviewFactory(user=user, film=liked, rating=9)
 
-    response = client.get(LIST_URL)
+    response = user_client.get(LIST_URL)
 
     assert response.status_code == 200
     first = response.json()["results"][0]
@@ -33,7 +31,6 @@ def test_recommendations_are_generated_on_first_request(client, user, catalogue)
     assert "genres" in first["film"]
 
 
-@pytest.mark.django_db
 def test_users_only_see_their_own_recommendations(client, user, catalogue):
     other = UserFactory(username="other")
     ReviewFactory(user=other, film=catalogue["space"][0], rating=9)
@@ -46,17 +43,15 @@ def test_users_only_see_their_own_recommendations(client, user, catalogue):
     assert response.json()["count"] == 0
 
 
-@pytest.mark.django_db
-def test_refresh_regenerates_recommendations(client, user, catalogue):
-    client.force_login(user)
+def test_refresh_regenerates_recommendations(user_client, user, catalogue):
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
-    client.get(LIST_URL)
+    user_client.get(LIST_URL)
     recommended = catalogue["space"][1]
     # Watching a film deletes its recommendation; the refresh it queues
     # isn't run here, as the test transaction never commits.
     user.watched_films.create(film=recommended)
 
-    response = client.post(REFRESH_URL)
+    response = user_client.post(REFRESH_URL)
 
     assert response.status_code == 200
     films = [r["film"]["id"] for r in response.json()["results"]]
@@ -64,7 +59,6 @@ def test_refresh_regenerates_recommendations(client, user, catalogue):
     assert len(films) == 10
 
 
-@pytest.mark.django_db
 def test_listing_recommendations_does_not_query_per_film(
     client, user, catalogue, django_assert_max_num_queries
 ):

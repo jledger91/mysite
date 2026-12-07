@@ -6,14 +6,15 @@ from django.urls import reverse
 
 from films.tests.factories import FilmFactory
 from integrations.letterboxd.models import LetterboxdImport
-from integrations.letterboxd.tests.conftest import export_zip, ratings_csv
+from integrations.letterboxd.tests.helpers import export_zip, ratings_csv
 from reviews.models import Review
 from users.tests.factories import UserFactory
+
+pytestmark = pytest.mark.django_db
 
 ADD_URL = reverse("admin:letterboxd_letterboxdimport_add")
 
 
-@pytest.mark.django_db
 def test_admin_upload_imports_ratings_for_the_chosen_user(
     admin_client, django_capture_on_commit_callbacks
 ):
@@ -38,7 +39,6 @@ def test_admin_upload_imports_ratings_for_the_chosen_user(
     assert Review.objects.get(user=user, film=alien).rating == 8
 
 
-@pytest.mark.django_db
 def test_admin_upload_rejects_invalid_files(admin_client):
     user = UserFactory()
     file = SimpleUploadedFile("ratings.csv", b"Title,Score\nAlien,4\n")
@@ -50,7 +50,6 @@ def test_admin_upload_rejects_invalid_files(admin_client):
     assert not LetterboxdImport.objects.exists()
 
 
-@pytest.mark.django_db
 def test_admin_upload_form_and_import_pages_render(admin_client):
     job = LetterboxdImport.objects.create(
         user=UserFactory(), unmatched=[{"name": "Nope", "year": 2001}]

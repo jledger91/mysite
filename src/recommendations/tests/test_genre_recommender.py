@@ -7,6 +7,8 @@ from recommendations.recommenders.genre import GenreRecommender
 from reviews.tests.factories import ReviewFactory
 from users.tests.factories import UserFactory
 
+pytestmark = pytest.mark.django_db
+
 
 @pytest.fixture
 def genres(db):
@@ -28,7 +30,6 @@ def recommend(user, limit=10):
     return GenreRecommender().recommend(taste, set(taste.seen_ids), limit)
 
 
-@pytest.mark.django_db
 def test_recommends_well_rated_films_in_liked_genres(genres):
     user = UserFactory()
     for _ in range(2):
@@ -44,7 +45,6 @@ def test_recommends_well_rated_films_in_liked_genres(genres):
     assert recs[0].reason == "Well rated in Horror, a genre you rate highly"
 
 
-@pytest.mark.django_db
 def test_disliked_genres_count_against_a_film(genres):
     user = UserFactory()
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=10)
@@ -55,7 +55,6 @@ def test_disliked_genres_count_against_a_film(genres):
     assert [c.film_id for c in recommend(user)] == [pure.pk]
 
 
-@pytest.mark.django_db
 def test_reasons_name_up_to_two_liked_genres(genres):
     user = UserFactory()
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=10)
@@ -69,7 +68,6 @@ def test_reasons_name_up_to_two_liked_genres(genres):
     )
 
 
-@pytest.mark.django_db
 def test_vote_counts_temper_ratings(genres):
     user = UserFactory()
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=9)
@@ -83,7 +81,6 @@ def test_vote_counts_temper_ratings(genres):
     assert [c.film_id for c in recommend(user)] == [widely_seen.pk, barely_seen.pk]
 
 
-@pytest.mark.django_db
 def test_nothing_without_a_liked_genre(genres):
     user = UserFactory()
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=3)
@@ -92,7 +89,6 @@ def test_nothing_without_a_liked_genre(genres):
     assert recommend(user) == []
 
 
-@pytest.mark.django_db
 def test_excluded_films_are_not_recommended(genres):
     user = UserFactory()
     ReviewFactory(user=user, film=film(genres["Horror"]), rating=9)
