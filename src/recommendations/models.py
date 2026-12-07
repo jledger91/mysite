@@ -53,6 +53,8 @@ class Recommendation(models.Model):
         """The recommender that produced a recommendation."""
 
         CONTENT = "content", "Similar to films you rated highly"
+        PEOPLE = "people", "From people whose films you rate highly"
+        GENRE = "genre", "Well rated in genres you like"
         POPULAR = "popular", "Popular with audiences"
 
     film = models.ForeignKey(
@@ -64,7 +66,10 @@ class Recommendation(models.Model):
     rank = models.PositiveIntegerField(default=0)
     score = models.FloatField(
         default=0.0,
-        help_text="The recommender's own score. Only comparable within one strategy.",
+        help_text=(
+            "For blended picks, the rank-fusion score; for fallback picks, "
+            "the fallback recommender's own score."
+        ),
     )
     strategy = models.CharField(
         max_length=50,

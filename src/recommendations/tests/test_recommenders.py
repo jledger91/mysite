@@ -4,7 +4,8 @@ import pytest
 from films.tests.factories import FilmFactory
 from recommendations.engine import generate_recommendations
 from recommendations.recommenders import Recommender
-from recommendations.recommenders.content import _mmr, rating_weight
+from recommendations.recommenders.base import rating_weight
+from recommendations.recommenders.content import _mmr
 from recommendations.tests.conftest import embed_all
 from reviews.tests.factories import ReviewFactory
 from users.models import WatchedFilm
@@ -170,3 +171,24 @@ def test_recommenders_must_declare_a_strategy():
 
             def recommend(self, user, exclude_ids, limit):
                 return []
+
+
+@pytest.mark.django_db
+def test_personal_recommenders_are_blended(catalogue):
+    from films.models import Credit
+    from people.tests.factories import PersonFactory
+
+    user = UserFactory()
+    liked = catalogue["space"][0]
+    director = PersonFactory(name="Jo Director")
+    Credit.objects.create(film=liked, person=director, role=Credit.Role.DIRECTOR)
+    # Nothing like the liked film, but by the same director.
+    by_director = catalogue["romance"][0]
+    Credit.objects.create(film=by_director, person=director, role=Credit.Role.DIRECTOR)
+    ReviewFactory(user=user, film=liked, rating=9)
+
+    recs = {r.film_id: r for r in generate_recommendations(user)}
+
+    assert recs[by_director.pk].strategy == "people"
+    assert recs[by_director.pk].reason == "Directed by Jo Director"
+    assert {recs[f.pk].strategy for f in catalogue["space"][1:]} == {"content"}

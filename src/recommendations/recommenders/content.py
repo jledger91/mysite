@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -11,17 +10,17 @@ from pgvector.django import CosineDistance
 
 from films.models import Film
 from recommendations.models import FilmEmbedding, Recommendation
-from recommendations.recommenders.base import MAX_RATING, Candidate, Recommender
+from recommendations.recommenders.base import (
+    MAX_RATING,
+    Candidate,
+    Recommender,
+    popularity_boost,
+    rating_weight,
+)
 from reviews.models import Review
-
-# A rating of 5/10 is neutral. Further from 5 counts for more: 10 is +1,
-# 7 is +0.4, 2 is -0.6.
-NEUTRAL_RATING = 5
 
 # How many nearest neighbours to fetch before reranking.
 CANDIDATE_POOL = 200
-# Same damping as film search: ~37k TMDB votes gives a 2x boost, none 1x.
-POPULARITY_DAMPING = 10.0
 # Maximal marginal relevance: 1.0 ranks purely by relevance; lower values
 # trade relevance for variety, so one liked film doesn't fill the list with
 # its sequels.
@@ -29,12 +28,6 @@ MMR_LAMBDA = 0.75
 # A second rated film is named in a recommendation's reason when it explains
 # at least this share as much of the pick as the first.
 SECOND_REASON_SHARE = 0.5
-
-
-def rating_weight(rating: int) -> float:
-    """How strongly a rating pulls towards (+) or pushes away from (-) a film."""
-
-    return (rating - NEUTRAL_RATING) / (MAX_RATING - NEUTRAL_RATING)
 
 
 @dataclass(frozen=True)
@@ -76,7 +69,7 @@ class ContentRecommender(Recommender):
 
         vectors = np.stack([np.asarray(e.embedding) for e in pool])
         relevance = (vectors @ taste) * np.array(
-            [_popularity_boost(e.vote_count) for e in pool]
+            [popularity_boost(e.vote_count) for e in pool]
         )
         chosen = _mmr(vectors, relevance, limit, MMR_LAMBDA)
 
@@ -142,10 +135,6 @@ def _reason(liked: list[RatedFilm], contributions: np.ndarray) -> str:
     return "Because you rated " + " and ".join(
         f"{r.film} {r.rating}/{MAX_RATING}" for r in named
     )
-
-
-def _popularity_boost(vote_count: int | None) -> float:
-    return 1.0 + math.log1p(vote_count or 0) / POPULARITY_DAMPING
 
 
 def _mmr(vectors: np.ndarray, relevance: np.ndarray, k: int, lam: float) -> list[int]:

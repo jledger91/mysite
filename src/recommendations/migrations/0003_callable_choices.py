@@ -21,4 +21,15 @@ class Migration(migrations.Migration):
                 max_length=50,
             ),
         ),
+        migrations.AlterField(
+            model_name="recommendation",
+            name="score",
+            field=models.FloatField(
+                default=0.0,
+                help_text=(
+                    "For blended picks, the rank-fusion score; for fallback "
+                    "picks, the fallback recommender's own score."
+                ),
+            ),
+        ),
     ]
