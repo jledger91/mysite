@@ -1,10 +1,12 @@
 from django.db import models
 
+from ext.django.db.models import TextChoices
+
 
 class Credit(models.Model):
     """A person's role on a film. One person can hold several roles on a film."""
 
-    class Role(models.TextChoices):
+    class Role(TextChoices):
         ACTOR = "actor", "Actor"
         DIRECTOR = "director", "Director"
         WRITER = "writer", "Writer"
@@ -19,7 +21,7 @@ class Credit(models.Model):
     person = models.ForeignKey(
         "people.Person", on_delete=models.CASCADE, related_name="credits"
     )
-    role = models.CharField(max_length=20, choices=Role)
+    role = models.CharField(max_length=20, choices=Role.get_choices)
     character = models.CharField(
         max_length=300, blank=True, default="", help_text="Actors only."
     )

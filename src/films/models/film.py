@@ -3,6 +3,7 @@ from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from ext.django.db.models import TextChoices
 from films.querysets import FilmQuerySet
 
 # Titles use the `simple` config, so names aren't stemmed and stop words like
@@ -17,14 +18,15 @@ SEARCH_VECTOR = (
 class Film(models.Model):
     """A model for a film."""
 
-    RATING_CHOICES = (
-        ("U", _("U")),
-        ("PG", _("PG")),
-        ("12", _("12")),
-        ("12A", _("12A")),
-        ("15", _("15")),
-        ("18", _("18")),
-    )
+    class Rating(TextChoices):
+        """BBFC age ratings."""
+
+        U = "U", _("U")
+        PG = "PG", _("PG")
+        TWELVE = "12", _("12")
+        TWELVE_A = "12A", _("12A")
+        FIFTEEN = "15", _("15")
+        EIGHTEEN = "18", _("18")
 
     title = models.CharField(max_length=200, null=False)
     original_title = models.CharField(max_length=200, null=True, blank=True)
@@ -33,7 +35,7 @@ class Film(models.Model):
     duration = models.DurationField(null=True, blank=True)
     synopsis = models.TextField(null=True, blank=True)
     rating = models.CharField(
-        choices=RATING_CHOICES,
+        choices=Rating.get_choices,
         null=True,
         blank=True,
         max_length=3,

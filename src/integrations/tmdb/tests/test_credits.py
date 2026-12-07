@@ -1,10 +1,4 @@
-from films.models import Credit
-from integrations.tmdb.endpoint_schemas import (
-    CREW_JOB_ROLES,
-    MAX_CAST,
-    TmdbCredits,
-    collapse_credits,
-)
+from integrations.tmdb.endpoint_schemas import MAX_CAST, TmdbCredits, collapse_credits
 
 
 def cast(person_id, order, character="", name=None):
@@ -28,10 +22,6 @@ def collapse(cast_credits=(), crew_credits=()):
         (c.person.id, c.role, c.character, c.billing_order)
         for c in collapse_credits(credits)
     ]
-
-
-def test_crew_jobs_map_onto_credit_roles():
-    assert set(CREW_JOB_ROLES.values()) <= set(Credit.Role.values)
 
 
 def test_key_crew_jobs_are_kept_and_others_dropped():

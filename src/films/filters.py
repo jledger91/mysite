@@ -28,12 +28,12 @@ class FilmFilter(filters.FilterSet):
     )
     rating = filters.MultipleChoiceFilter(
         "rating",
-        choices=Film.RATING_CHOICES,
+        choices=Film.Rating.choices,
         lookup_expr="exact",
     )
     exclude_rating = filters.MultipleChoiceFilter(
         "rating",
-        choices=Film.RATING_CHOICES,
+        choices=Film.Rating.choices,
         lookup_expr="exact",
         exclude=True,
     )

@@ -1,11 +1,13 @@
 from django.contrib.auth.models import User
 from django.db import models
 
+from ext.django.db.models import TextChoices
+
 
 class LetterboxdImport(models.Model):
     """A user's upload of their Letterboxd ratings, imported as reviews."""
 
-    class Status(models.TextChoices):
+    class Status(TextChoices):
         PENDING = "pending", "Pending"
         RUNNING = "running", "Running"
         COMPLETED = "completed", "Completed"
@@ -14,7 +16,9 @@ class LetterboxdImport(models.Model):
     user = models.ForeignKey(
         User, on_delete=models.CASCADE, related_name="letterboxd_imports"
     )
-    status = models.CharField(max_length=20, choices=Status, default=Status.PENDING)
+    status = models.CharField(
+        max_length=20, choices=Status.get_choices, default=Status.PENDING
+    )
     ratings = models.JSONField(
         default=list,
         help_text="The ratings read from the upload: name, year and stars.",

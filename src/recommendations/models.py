@@ -3,6 +3,7 @@ from django.db import models
 from django.db.models.functions import Now
 from pgvector.django import HnswIndex, VectorField
 
+from ext.django.db.models import TextChoices
 from recommendations.embeddings import EMBEDDING_DIMENSIONS
 
 
@@ -48,7 +49,7 @@ class FilmEmbedding(models.Model):
 class Recommendation(models.Model):
     """A film recommended to a user, ordered by `rank` (1 is best)."""
 
-    class Strategy(models.TextChoices):
+    class Strategy(TextChoices):
         """The recommender that produced a recommendation."""
 
         CONTENT = "content", "Similar to films you rated highly"
@@ -67,7 +68,7 @@ class Recommendation(models.Model):
     )
     strategy = models.CharField(
         max_length=50,
-        choices=Strategy,
+        choices=Strategy.get_choices,
         help_text="The recommender that produced it.",
     )
     reason = models.CharField(max_length=300, blank=True, default="")
