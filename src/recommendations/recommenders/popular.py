@@ -14,6 +14,7 @@ class PopularRecommender(Recommender):
     """For users with no ratings to go on: well-rated, widely seen films."""
 
     strategy = Recommendation.Strategy.POPULAR
+    fallback = True
 
     def recommend(
         self, user: User, exclude_ids: set[int], limit: int
