@@ -1,11 +1,5 @@
-"""
-Celery tasks for recommendations.
-
-`embed_films` runs on the `embeddings` queue, which a single-process worker
-consumes, so the embedding model is only loaded into one process.
-"""
-
 from celery import chain, shared_task
+from celery.result import AsyncResult
 from django.contrib.auth.models import User
 
 from recommendations.embeddings import embed_pending_films
@@ -43,8 +37,19 @@ def refresh_all_recommendations() -> int:
     return count
 
 
+def queue_embedding(refresh: bool = False) -> AsyncResult:
+    """
+    Queues embedding on the embeddings worker and, if `refresh`, a refresh of
+    everyone's lists once it has finished.
+    """
+
+    if refresh:
+        return chain(embed_films.si(), refresh_all_recommendations.si()).delay()
+    return embed_films.delay()
+
+
 @shared_task
 def nightly() -> None:
     """Embeds new and changed films, then refreshes everyone's lists."""
 
-    chain(embed_films.si(), refresh_all_recommendations.si()).delay()
+    queue_embedding(refresh=True)

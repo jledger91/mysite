@@ -27,6 +27,7 @@ class Review(models.Model):
 
     class Meta:
         unique_together = (("user", "film"),)
+        ordering = ("-id",)
 
     def __str__(self):
         """

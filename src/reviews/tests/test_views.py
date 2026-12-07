@@ -18,6 +18,16 @@ def test_review_get_as_unauthenticated_user(client):
 
 
 @pytest.mark.django_db
+def test_reviews_are_listed_latest_first(client):
+    first, second, third = (ReviewFactory(film__poster=None) for _ in range(3))
+
+    response = client.get(reverse("api:reviews:reviews-list"))
+
+    ids = [review["id"] for review in response.json()["results"]]
+    assert ids == [third.pk, second.pk, first.pk]
+
+
+@pytest.mark.django_db
 def test_review_post_as_unauthenticated_user(client):
     user = UserFactory()
     film = FilmFactory(poster=None)

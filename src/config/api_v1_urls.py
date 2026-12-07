@@ -9,6 +9,10 @@ urlpatterns = [
     path("config/", ConfigView.as_view(), name="config"),
     path("films/", include("films.urls", namespace="films")),
     path(
+        "letterboxd/",
+        include("integrations.letterboxd.urls", namespace="letterboxd"),
+    ),
+    path(
         "recommendations/",
         include("recommendations.urls", namespace="recommendations"),
     ),

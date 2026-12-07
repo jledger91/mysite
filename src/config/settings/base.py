@@ -54,6 +54,7 @@ LOCAL_APPS = [
     "authentication",
     "demo",
     "films",
+    "integrations.letterboxd",
     "integrations.tmdb",
     "recommendations",
     "reviews",

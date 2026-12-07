@@ -10,7 +10,7 @@ from reviews.serializers import ReviewSerializer
 class ReviewViewSet(viewsets.ModelViewSet):
     """View set for the Review model."""
 
-    queryset = Review.objects.order_by("id")
+    queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     permission_classes = [
         (permissions.IsAuthenticatedOrReadOnly)
