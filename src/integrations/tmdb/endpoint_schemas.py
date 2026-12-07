@@ -8,6 +8,8 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
+from films.models import Credit
+
 UPSERT_FIELDS = [
     "title",
     "original_title",
@@ -28,19 +30,18 @@ MAX_CAST = 20
 
 # TMDB's crew jobs that map onto a Credit.Role; other jobs aren't stored.
 CREW_JOB_ROLES = {
-    "Director": "director",
-    "Screenplay": "writer",
-    "Writer": "writer",
-    "Story": "writer",
-    "Novel": "writer",
-    "Author": "writer",
-    "Producer": "producer",
-    "Original Music Composer": "composer",
-    "Music": "composer",
-    "Director of Photography": "cinematographer",
-    "Editor": "editor",
+    "Director": Credit.Role.DIRECTOR,
+    "Screenplay": Credit.Role.WRITER,
+    "Writer": Credit.Role.WRITER,
+    "Story": Credit.Role.WRITER,
+    "Novel": Credit.Role.WRITER,
+    "Author": Credit.Role.WRITER,
+    "Producer": Credit.Role.PRODUCER,
+    "Original Music Composer": Credit.Role.COMPOSER,
+    "Music": Credit.Role.COMPOSER,
+    "Director of Photography": Credit.Role.CINEMATOGRAPHER,
+    "Editor": Credit.Role.EDITOR,
 }
-ACTOR_ROLE = "actor"
 
 
 class TmdbPerson(BaseModel):
@@ -74,7 +75,7 @@ class FilmCredit:
     """One person's credit in one role, after collapsing TMDB's duplicates."""
 
     person: TmdbPerson
-    role: str
+    role: Credit.Role
     character: str = ""
     billing_order: int | None = None
 
@@ -87,19 +88,19 @@ def collapse_credits(credits: TmdbCredits) -> list[FilmCredit]:
     for both Screenplay and Story becomes one writer credit.
     """
 
-    merged: dict[tuple[int, str], FilmCredit] = {}
+    merged: dict[tuple[int, Credit.Role], FilmCredit] = {}
 
     cast = sorted(
         credits.cast,
         key=lambda c: (c.order is None, c.order if c.order is not None else 0),
     )
     for credit in cast:
-        key = (credit.id, ACTOR_ROLE)
+        key = (credit.id, Credit.Role.ACTOR)
         if key not in merged:
             if len(merged) == MAX_CAST:
                 continue
             merged[key] = FilmCredit(
-                person=credit, role=ACTOR_ROLE, billing_order=credit.order
+                person=credit, role=Credit.Role.ACTOR, billing_order=credit.order
             )
         existing = merged[key]
         characters = [c for c in existing.character.split(" / ") if c]
@@ -267,8 +268,6 @@ def upsert_people(people: Iterable[TmdbPerson]) -> dict[int, int]:
 
 def _set_film_credits(film_pks: dict[int, int], films: Iterable[TmdbFilmDetail]):
     """Replaces each film's credits with TMDB's."""
-
-    from films.models import Credit
 
     credits_by_film = {film.id: collapse_credits(film.credits) for film in films}
     person_pks = upsert_people(

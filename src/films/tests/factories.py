@@ -18,6 +18,4 @@ class FilmFactory(factory.django.DjangoModelFactory):
     release_date = factory.Faker("date_object")
     duration = factory.Faker("time")
     synopsis = factory.Faker("paragraph", nb_sentences=10)
-    rating = factory.Faker(
-        "random_element", elements=[r[0] for r in Film.RATING_CHOICES]
-    )
+    rating = factory.Faker("random_element", elements=Film.Rating.values)
