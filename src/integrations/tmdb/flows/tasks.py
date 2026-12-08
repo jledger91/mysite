@@ -20,8 +20,9 @@ from integrations.tmdb.filters import DiscoverFilters
 from integrations.tmdb.upserts import upsert_films, upsert_genres
 
 # How many tasks a flow runs at once. TMDB requests are rate-limited per
-# process (see `rate_limiter`), so more only helps up to that limit.
-MAX_WORKERS = 8
+# process (see `rate_limiter`), so more only helps up to that limit:
+# discover reaches it with 8, detail syncs (slower to save) need more.
+MAX_WORKERS = 16
 
 # Films per `sync_film_details` task.
 DETAIL_BATCH_SIZE = 100

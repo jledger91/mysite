@@ -34,17 +34,41 @@ UPSERT_FIELDS = [
 ]
 
 
-def upsert_genres(genres: Iterable[TmdbGenre]) -> int:
-    """Inserts new genres and renames existing ones, keyed on `tmdb_id`."""
+def _sorted_by_id[T: TmdbGenre | TmdbPerson | TmdbDiscoverFilm](
+    items: Iterable[T],
+) -> list[T]:
+    """
+    Deduplicates items by TMDB ID, sorted by it. Postgres rejects an upsert
+    that touches a row twice, and upserting rows in the same order in every
+    transaction means concurrent upserts wait for each other's row locks
+    rather than deadlocking.
+    """
 
-    by_id = {genre.id: genre for genre in genres}
-    Genre.objects.bulk_create(
-        [Genre(tmdb_id=genre.id, name=genre.name) for genre in by_id.values()],
-        update_conflicts=True,
-        unique_fields=["tmdb_id"],
-        update_fields=["name"],
-    )
-    return len(by_id)
+    by_id = {item.id: item for item in items}
+    return [by_id[i] for i in sorted(by_id)]
+
+
+def upsert_genres(genres: Iterable[TmdbGenre], *, rename: bool = True) -> int:
+    """
+    Inserts new genres and, unless `rename` is false, renames existing ones,
+    keyed on `tmdb_id`. Renaming locks every existing row it touches until
+    the transaction commits, so concurrent film upserts, which all touch the
+    same few genres, only insert the new ones and leave renaming to
+    `sync_genres`.
+    """
+
+    genres = _sorted_by_id(genres)
+    rows = [Genre(tmdb_id=genre.id, name=genre.name) for genre in genres]
+    if rename:
+        Genre.objects.bulk_create(
+            rows,
+            update_conflicts=True,
+            unique_fields=["tmdb_id"],
+            update_fields=["name"],
+        )
+    else:
+        Genre.objects.bulk_create(rows, ignore_conflicts=True)
+    return len(genres)
 
 
 def _set_film_genres(film_pks: dict[int, int], films: Iterable[TmdbDiscoverFilm]):
@@ -78,7 +102,6 @@ def upsert_people(people: Iterable[TmdbPerson]) -> dict[int, int]:
     Returns each person's pk by TMDB ID.
     """
 
-    by_id = {person.id: person for person in people}
     upserted = Person.objects.bulk_create(
         [
             Person(
@@ -87,7 +110,7 @@ def upsert_people(people: Iterable[TmdbPerson]) -> dict[int, int]:
                 profile=person.profile_path,
                 popularity=person.popularity,
             )
-            for person in by_id.values()
+            for person in _sorted_by_id(people)
         ],
         update_conflicts=True,
         unique_fields=["tmdb_id"],
@@ -132,35 +155,33 @@ def upsert_films(films: list[TmdbDiscoverFilm]) -> int:
     if not films:
         return 0
 
-    # Deduplicate: Postgres rejects ON CONFLICT DO UPDATE touching a row twice.
-    by_id = {film.id: film for film in films}
+    films = _sorted_by_id(films)
 
     update_fields = list(UPSERT_FIELDS)
-    if all(isinstance(film, TmdbFilmDetail) for film in by_id.values()):
+    if all(isinstance(film, TmdbFilmDetail) for film in films):
         update_fields += ["duration", "details_synced_at"]
 
     upsert_genres(
-        genre
-        for film in by_id.values()
-        if isinstance(film, TmdbFilmDetail)
-        for genre in film.genres
+        (
+            genre
+            for film in films
+            if isinstance(film, TmdbFilmDetail)
+            for genre in film.genres
+        ),
+        rename=False,
     )
 
     # With `update_conflicts`, Postgres returns the pk of every row, new or not.
     upserted = Film.objects.bulk_create(
-        [
-            Film(tmdb_id=film.id, **film.to_django_model_defaults())
-            for film in by_id.values()
-        ],
+        [Film(tmdb_id=film.id, **film.to_django_model_defaults()) for film in films],
         update_conflicts=True,
         unique_fields=["tmdb_id"],
         update_fields=update_fields,
     )
     film_pks = {film.tmdb_id: film.pk for film in upserted}
-    _set_film_genres(film_pks, by_id.values())
+    _set_film_genres(film_pks, films)
     _set_film_credits(
-        film_pks,
-        [film for film in by_id.values() if isinstance(film, TmdbFilmDetail)],
+        film_pks, [film for film in films if isinstance(film, TmdbFilmDetail)]
     )
 
-    return len(by_id)
+    return len(films)
