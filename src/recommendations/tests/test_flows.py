@@ -2,10 +2,12 @@ from unittest import mock
 
 import pytest
 from django.core.management import call_command
-from prefect_django.registry import FlowRegistry
+from prefect_django.registry import registry
 
 from films.tests.factories import FilmFactory
-from integrations.tmdb import flows as tmdb_flows
+from integrations.tmdb.flows.backfill_details import backfill_details
+from integrations.tmdb.flows.discover_films import discover_films
+from integrations.tmdb.flows.sync_changes import sync_changes
 from recommendations import flows
 from recommendations.models import FilmEmbedding
 from recommendations.tests.helpers import SPACE, make_film
@@ -55,20 +57,18 @@ class TestEmbedFilms:
 
 
 def test_embed_films_deployment_runs_after_tmdb_syncs():
-    registry = FlowRegistry()
-    registry.register_module(flows)
-    (entry,) = registry
+    entry = next(e for e in registry if e.flow is flows.embed_films)
     (trigger,) = entry.options["triggers"]
 
-    assert entry.flow is flows.embed_films
+    assert entry.entrypoint == "recommendations.flows.embed_films"
     assert entry.options["concurrency_limit"] == 1
     assert trigger.expect == {"prefect.flow-run.Completed"}
     assert trigger.model_dump()["match_related"] == {
         "prefect.resource.role": "flow",
         "prefect.resource.name": [
-            tmdb_flows.sync_changes.name,
-            tmdb_flows.discover_films.name,
-            tmdb_flows.backfill_details.name,
+            sync_changes.name,
+            discover_films.name,
+            backfill_details.name,
         ],
     }
 

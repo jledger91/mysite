@@ -64,11 +64,9 @@ class Command(BaseCommand):
         details.add_argument("--limit", type=int, help="At most this many films.")
 
     def handle(self, *args, **options) -> None:
-        from integrations.tmdb.flows import (
-            backfill_details,
-            discover_films,
-            sync_changes,
-        )
+        from integrations.tmdb.flows.backfill_details import backfill_details
+        from integrations.tmdb.flows.discover_films import discover_films
+        from integrations.tmdb.flows.sync_changes import sync_changes
 
         if options["clear_films"]:
             from films.models import Film

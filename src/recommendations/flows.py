@@ -18,7 +18,9 @@ from prefect.events import DeploymentEventTrigger
 from prefect_django import flow
 
 from ext.django.db.connections import fresh_connections
-from integrations.tmdb.flows import backfill_details, discover_films, sync_changes
+from integrations.tmdb.flows.backfill_details import backfill_details
+from integrations.tmdb.flows.discover_films import discover_films
+from integrations.tmdb.flows.sync_changes import sync_changes
 from recommendations.embeddings import embed_films as embed_film_batch
 from recommendations.embeddings import films_needing_embeddings, get_embedder
 from recommendations.tasks import refresh_all_recommendations
