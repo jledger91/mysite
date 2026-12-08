@@ -47,7 +47,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
-prefect-django = { git = "https://github.com/jledger91/prefect-django", tag = "v0.2.1" }
+prefect-django = { git = "https://github.com/jledger91/prefect-django", tag = "v0.3.0" }
 # CPU-only PyTorch: the default Linux wheels bundle ~3 GB of CUDA libraries.
 torch = { index = "pytorch-cpu" }
 

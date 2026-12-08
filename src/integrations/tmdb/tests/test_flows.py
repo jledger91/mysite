@@ -1,12 +1,16 @@
 import datetime
+import logging
 from unittest import mock
 
 import pytest
 from requests import HTTPError
 
 from films.models import Credit, Film, Genre
-from integrations.tmdb import flows
 from integrations.tmdb.filters import DiscoverFilters
+from integrations.tmdb.flows import backfill_details as details
+from integrations.tmdb.flows import discover_films as discover
+from integrations.tmdb.flows import sync_changes as changes
+from integrations.tmdb.flows import tasks
 from people.models import Person
 
 pytestmark = pytest.mark.usefixtures("prefect_harness")
@@ -89,23 +93,8 @@ def tmdb():
     FakeTmdbApiClient.changed_ids = []
     FakeTmdbApiClient.changes_windows = []
     FakeTmdbApiClient.genres = dict(GENRES)
-    with mock.patch.object(flows, "TmdbApiClient", FakeTmdbApiClient):
+    with mock.patch.object(tasks, "TmdbApiClient", FakeTmdbApiClient):
         yield FakeTmdbApiClient
-
-
-def test_plan_partitions_by_country_and_decade():
-    partitions = flows._plan_partitions(
-        DiscoverFilters(countries=["GB", "FR"], year_from=2000, year_to=2024)
-    )
-
-    assert partitions == [
-        flows.Partition("GB", 2000, 2009),
-        flows.Partition("GB", 2010, 2019),
-        flows.Partition("GB", 2020, 2024),
-        flows.Partition("FR", 2000, 2009),
-        flows.Partition("FR", 2010, 2019),
-        flows.Partition("FR", 2020, 2024),
-    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -122,7 +111,7 @@ class TestDiscoverFilms:
             _film(1001, datetime.date(1999, 6, 1)),
         ]
 
-        total = flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        total = discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         assert total == 45
         assert Film.objects.count() == 45
@@ -134,18 +123,45 @@ class TestDiscoverFilms:
             for i in range(50)
         ]
 
-        with mock.patch.object(flows, "MAX_RESULTS", 10):
-            total = flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        with mock.patch.object(discover, "MAX_RESULTS", 10):
+            total = discover.discover_films(
+                countries=["GB"], year_from=2020, year_to=2020
+            )
 
         assert total == 50
         assert Film.objects.count() == 50
 
+    def test_splits_pages_across_tasks(self, tmdb):
+        tmdb.films = [
+            _film(i, datetime.date(2020, 1, 1) + datetime.timedelta(days=i))
+            for i in range(PAGE_SIZE * 5 + 3)
+        ]
+
+        with mock.patch.object(discover, "PAGES_PER_TASK", 2):
+            total = discover.discover_films(
+                countries=["GB"], year_from=2020, year_to=2020
+            )
+
+        assert total == PAGE_SIZE * 5 + 3
+        assert Film.objects.count() == PAGE_SIZE * 5 + 3
+
+    def test_logs_the_films_synced(self, tmdb, caplog):
+        tmdb.films = [
+            _film(1, datetime.date(1995, 12, 15), title="Heat"),
+            _film(2, datetime.date(1995, 9, 22), title="Se7en"),
+        ]
+
+        with caplog.at_level(logging.INFO, logger="prefect.task_runs"):
+            discover.discover_films(countries=["GB"], year_from=1995, year_to=1995)
+
+        assert "Synced 2 films:\nHeat (1995)\nSe7en (1995)" in caplog.text
+
     def test_updates_existing_films(self, tmdb):
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="Old title")]
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), title="New title")]
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         assert list(Film.objects.values_list("tmdb_id", "title")) == [(1, "New title")]
 
@@ -155,7 +171,7 @@ class TestDiscoverFilms:
             _film(2, datetime.date(2020, 1, 2), genre_ids=[35, 99999]),
         ]
 
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         assert Genre.objects.count() == 3
         assert _genres(1) == ["Action", "Science Fiction"]
@@ -164,10 +180,10 @@ class TestDiscoverFilms:
 
     def test_resyncing_a_film_replaces_its_genres(self, tmdb):
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 878])]
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[35])]
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         assert _genres(1) == ["Comedy"]
 
@@ -175,7 +191,7 @@ class TestDiscoverFilms:
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), credits=ALIEN_CREDITS)]
         _sync_changed(tmdb, 1)
 
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
 
         assert len(_credits(1)) == 4
         assert Film.objects.get(tmdb_id=1).details_synced_at is not None
@@ -196,7 +212,7 @@ class TestSyncChanges:
         tmdb.films = [_film(1, datetime.date(2020, 1, 1), genre_ids=[28, 12])]
         tmdb.changed_ids = [1]
 
-        flows.sync_changes(
+        changes.sync_changes(
             start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
         )
 
@@ -260,7 +276,7 @@ class TestSyncChanges:
         ]
         tmdb.changed_ids = [1, 2, 404]
 
-        total = flows.sync_changes(
+        total = changes.sync_changes(
             start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
         )
 
@@ -268,19 +284,21 @@ class TestSyncChanges:
         assert Film.objects.get(tmdb_id=1).duration == datetime.timedelta(minutes=90)
 
     def test_resumes_from_prefect_run_history(self, tmdb):
-        flows.sync_changes(
+        changes.sync_changes(
             start_date=datetime.date(2030, 1, 1), end_date=datetime.date(2030, 1, 10)
         )
         # A later backfill of an older window doesn't rewind the cursor.
-        flows.sync_changes(
+        changes.sync_changes(
             start_date=datetime.date(2029, 6, 1), end_date=datetime.date(2029, 6, 2)
         )
         tmdb.changes_windows.clear()
 
         with mock.patch.object(
-            flows, "_today", return_value=datetime.date(2030, 1, 12)
+            changes.timezone,
+            "now",
+            return_value=datetime.datetime(2030, 1, 12, tzinfo=datetime.UTC),
         ):
-            flows.sync_changes()
+            changes.sync_changes()
 
         assert tmdb.changes_windows == [
             (datetime.date(2030, 1, 10), datetime.date(2030, 1, 12))
@@ -311,7 +329,7 @@ def _credits(tmdb_id):
 
 def _sync_changed(tmdb, *ids):
     tmdb.changed_ids = list(ids)
-    flows.sync_changes(
+    changes.sync_changes(
         start_date=datetime.date(2026, 12, 1), end_date=datetime.date(2026, 12, 5)
     )
 
@@ -325,7 +343,7 @@ class TestBackfillDetails:
             {**_film(i, datetime.date(2020, 1, 1)), "vote_count": votes}
             for i, votes in ((1, 5), (2, 500), (3, 50), (4, None))
         ]
-        flows.discover_films(countries=["GB"], year_from=2020, year_to=2020)
+        discover.discover_films(countries=["GB"], year_from=2020, year_to=2020)
         tmdb.films[0]["_credits"] = ALIEN_CREDITS
         fetched = []
         original = tmdb.get_film_detail
@@ -335,23 +353,23 @@ class TestBackfillDetails:
             return original(self, tmdb_id)
 
         with mock.patch.object(tmdb, "get_film_detail", recording_detail):
-            assert flows.backfill_details(limit=2) == 2
+            assert details.backfill_details(limit=2) == 2
             assert fetched == [2, 3]
 
-            assert flows.backfill_details(min_votes=1) == 1
+            assert details.backfill_details(min_votes=1) == 1
             assert fetched == [2, 3, 1]
 
-            assert flows.backfill_details() == 1
+            assert details.backfill_details() == 1
             assert fetched == [2, 3, 1, 4]
 
-            assert flows.backfill_details() == 0
+            assert details.backfill_details() == 0
 
         assert len(_credits(1)) == 4
         assert not Film.objects.filter(details_synced_at__isnull=True).exists()
 
 
 def test_sync_changes_windows_are_at_most_14_days(tmdb):
-    flows.collect_changed_ids.fn(datetime.date(2026, 1, 1), datetime.date(2026, 1, 31))
+    tasks.collect_changed_ids.fn(datetime.date(2026, 1, 1), datetime.date(2026, 1, 31))
 
     assert tmdb.changes_windows == [
         (datetime.date(2026, 1, 1), datetime.date(2026, 1, 14)),

@@ -91,7 +91,7 @@ services:
 
   celery-worker:
     <<: *django-service
-    container_name: celery
+    container_name: celery-worker
     command: celery -A config worker -l info --concurrency=4
     environment:
       <<: *django-env
