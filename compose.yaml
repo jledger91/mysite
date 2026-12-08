@@ -17,10 +17,6 @@ x-prefect-env: &prefect-env
 
 x-django-service: &django-service
   image: mysite
-  build:
-    context: .
-    args:
-      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT}
 
 x-after-migrations: &after-migrations
   run-migrations:
@@ -59,6 +55,10 @@ services:
 
   run-migrations:
     <<: *django-service
+    build:
+      context: .
+      args:
+        DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT}
     container_name: run-migrations
     command: migrate
     environment:
@@ -89,7 +89,7 @@ services:
     depends_on:
       <<: *after-migrations
 
-  celery:
+  celery-worker:
     <<: *django-service
     container_name: celery
     command: celery -A config worker -l info --concurrency=4
@@ -133,6 +133,8 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+    depends_on:
+      <<: *after-migrations
 
   deploy-flows:
     <<: *django-service
