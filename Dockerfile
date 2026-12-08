@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 RUN apt-get update && apt-get install -y \
-    tox \
+    git \
     postgresql \
     curl \
     build-essential \
@@ -18,7 +18,6 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 RUN mkdir /app
 COPY pyproject.toml uv.lock /app/
-COPY packages /app/packages
 
 WORKDIR /app
 
