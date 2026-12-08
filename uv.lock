@@ -8,12 +8,6 @@ resolution-markers = [
     "python_full_version < '3.15' and sys_platform == 'darwin'",
 ]
 
-[manifest]
-members = [
-    "mysite",
-    "prefect-django",
-]
-
 [[package]]
 name = "aiosqlite"
 version = "0.22.1"
@@ -1397,7 +1391,7 @@ requires-dist = [
     { name = "pgvector", specifier = ">=0.4" },
     { name = "pillow", specifier = "==11.2.1" },
     { name = "prefect", specifier = ">=3,<4" },
-    { name = "prefect-django", editable = "packages/prefect-django" },
+    { name = "prefect-django", git = "https://github.com/jledger91/prefect-django?tag=v0.1.0" },
     { name = "psycopg2-binary", specifier = "==2.9.10" },
     { name = "pycountry", specifier = ">=24.6.1,<25" },
     { name = "pydantic", specifier = ">=2.11.4,<3" },
@@ -1694,16 +1688,10 @@ wheels = [
 [[package]]
 name = "prefect-django"
 version = "0.1.0"
-source = { editable = "packages/prefect-django" }
+source = { git = "https://github.com/jledger91/prefect-django?tag=v0.1.0#40cd4b9a72331f08228be0204d81c0c6f744aa1a" }
 dependencies = [
     { name = "django" },
     { name = "prefect" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "django" },
-    { name = "prefect", specifier = ">=3.9,<4" },
 ]
 
 [[package]]

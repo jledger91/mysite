@@ -88,9 +88,9 @@ Django apps live in `src/`:
 - `config`: settings, URLs, Celery config and shared permissions.
 - `ext`: small extensions to Django, DRF and Celery.
 
-`packages/prefect-django` is a local Prefect plugin that calls
-`django.setup()` whenever Prefect is imported, so flows can use the ORM
-without boilerplate.
+[prefect-django](https://github.com/jledger91/prefect-django), a Prefect
+plugin installed from its own repository, calls `django.setup()` whenever
+Prefect is imported, so flows can use the ORM without boilerplate.
 
 
 ## Development
