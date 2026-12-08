@@ -46,6 +46,7 @@ THIRD_PARTY_APPS = [
     "rest_framework",
     "rest_framework.authtoken",
     "social_django",
+    "prefect_django",
 ]
 
 LOCAL_APPS = [
@@ -61,6 +62,17 @@ LOCAL_APPS = [
 ]
 
 INSTALLED_APPS = THIRD_PARTY_APPS + DJANGO_APPS + LOCAL_APPS
+
+# Flows are deployed by the `deploy-flows` service (`manage.py deploy_flows`),
+# not on every Django start. Each app's flows go to its own work pool and so
+# its own worker (see compose.yaml).
+PREFECT_DJANGO = {
+    "AUTO_DEPLOY": False,
+    "WORK_POOLS": {
+        "integrations.tmdb": "tmdb",
+        "recommendations": "recommendations",
+    },
+}
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

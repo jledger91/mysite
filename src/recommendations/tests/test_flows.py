@@ -2,12 +2,11 @@ from unittest import mock
 
 import pytest
 from django.core.management import call_command
+from prefect_django.registry import FlowRegistry
 
 from films.tests.factories import FilmFactory
+from integrations.tmdb import flows as tmdb_flows
 from recommendations import flows
-from recommendations.management.commands.serve_recommendation_flows import (
-    build_deployments,
-)
 from recommendations.models import FilmEmbedding
 from recommendations.tests.helpers import SPACE, make_film
 from reviews.models import Review
@@ -56,18 +55,20 @@ class TestEmbedFilms:
 
 
 def test_embed_films_deployment_runs_after_tmdb_syncs():
-    (deployment,) = build_deployments()
-    (trigger,) = deployment.triggers
+    registry = FlowRegistry()
+    registry.register_module(flows)
+    (entry,) = registry
+    (trigger,) = entry.options["triggers"]
 
-    assert deployment.name == "embed-films"
-    assert deployment.concurrency_limit == 1
+    assert entry.flow is flows.embed_films
+    assert entry.options["concurrency_limit"] == 1
     assert trigger.expect == {"prefect.flow-run.Completed"}
     assert trigger.model_dump()["match_related"] == {
         "prefect.resource.role": "flow",
         "prefect.resource.name": [
-            "tmdb-sync-changes",
-            "tmdb-discover-films",
-            "tmdb-backfill-details",
+            tmdb_flows.sync_changes.name,
+            tmdb_flows.discover_films.name,
+            tmdb_flows.backfill_details.name,
         ],
     }
 
@@ -83,7 +84,7 @@ def test_embed_films_command_starts_a_deployment_run(args, refresh, capsys):
         call_command("embed_films", *args)
 
     run_deployment.assert_called_once_with(
-        "recommendations-embed-films/embed-films",
+        f"{flows.embed_films.name}/{flows.embed_films.name}",
         parameters={"refresh": refresh},
         timeout=0,
     )

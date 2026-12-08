@@ -26,6 +26,11 @@ x-after-migrations: &after-migrations
   run-migrations:
     condition: service_completed_successfully
 
+x-after-flows-deployed: &after-flows-deployed
+  <<: *after-migrations
+  deploy-flows:
+    condition: service_completed_successfully
+
 services:
   postgres:
     container_name: postgres
@@ -129,10 +134,30 @@ services:
       retries: 20
       start_period: 20s
 
+  deploy-flows:
+    <<: *django-service
+    container_name: deploy-flows
+    command:
+      - sh
+      - -c
+      - |
+        for pool in tmdb recommendations; do
+          prefect work-pool inspect "$$pool" >/dev/null 2>&1 ||
+            prefect work-pool create "$$pool" --type process || exit 1
+        done
+        exec python manage.py deploy_flows
+    environment:
+      <<: [*django-env, *prefect-env]
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+
   prefect-worker-tmdb:
     <<: *django-service
     container_name: prefect-worker-tmdb
-    command: serve_tmdb_flows
+    command: prefect worker start --pool tmdb --type process
     environment:
       <<: [*django-env, *prefect-env]
       TMDB_API_KEY: ${TMDB_API_KEY}
@@ -140,17 +165,15 @@ services:
     volumes:
       - ./src:/app/src
     depends_on:
-      <<: *after-migrations
-      prefect-server:
-        condition: service_healthy
+      <<: *after-flows-deployed
 
-  # Serves the recommendation flows, and runs the embedding model. Separate
-  # from prefect-worker, so the model's memory stays out of TMDB syncs. Also
+  # Runs the recommendation flows, and so the embedding model. Separate
+  # from prefect-worker-tmdb, so the model's memory stays out of TMDB syncs. Also
   # runs `make embed-films`.
   prefect-worker-recommendations:
     <<: *django-service
     container_name: prefect-worker-recommendations
-    command: serve_recommendation_flows
+    command: prefect worker start --pool recommendations --type process
     environment:
       <<: [*django-env, *prefect-env]
       HF_HOME: /hf-cache
@@ -158,9 +181,7 @@ services:
       - ./src:/app/src
       - hf_cache:/hf-cache
     depends_on:
-      <<: *after-migrations
-      prefect-server:
-        condition: service_healthy
+      <<: *after-flows-deployed
 
   nginx:
     container_name: nginx

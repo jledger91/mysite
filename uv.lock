@@ -1608,8 +1608,8 @@ dependencies = [
     { name = "redis" },
     { name = "sentence-transformers" },
     { name = "social-auth-app-django" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "platform_python_implementation != 'PyPy' and sys_platform == 'darwin'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "platform_python_implementation == 'PyPy' or sys_platform != 'darwin'" },
 ]
 
 [package.dev-dependencies]
@@ -1639,7 +1639,7 @@ requires-dist = [
     { name = "pgvector", specifier = ">=0.4" },
     { name = "pillow", specifier = "==11.2.1" },
     { name = "prefect", specifier = ">=3,<4" },
-    { name = "prefect-django", git = "https://github.com/jledger91/prefect-django?tag=v0.1.0" },
+    { name = "prefect-django", git = "https://github.com/jledger91/prefect-django?tag=v0.2.0" },
     { name = "psycopg2-binary", specifier = "==2.9.10" },
     { name = "pycountry", specifier = ">=24.6.1,<25" },
     { name = "pydantic", specifier = ">=2.11.4,<3" },
@@ -1935,8 +1935,8 @@ wheels = [
 
 [[package]]
 name = "prefect-django"
-version = "0.1.0"
-source = { git = "https://github.com/jledger91/prefect-django?tag=v0.1.0#ae77a635a2f1430076945102c0df0502fbec1dbd" }
+version = "0.2.0"
+source = { git = "https://github.com/jledger91/prefect-django?tag=v0.2.0#2e294a42346d61c96b8cfe311859741a97a81343" }
 dependencies = [
     { name = "django" },
     { name = "prefect" },
@@ -2843,8 +2843,8 @@ dependencies = [
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "tokenizers" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "platform_python_implementation != 'PyPy' and sys_platform == 'darwin'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "platform_python_implementation == 'PyPy' or sys_platform != 'darwin'" },
     { name = "tqdm" },
     { name = "transformers" },
     { name = "typing-extensions" },
@@ -3098,8 +3098,6 @@ source = { registry = "https://download.pytorch.org/whl/cpu" }
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin'",
     "python_full_version < '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'darwin'",
-    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
-    "python_full_version < '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
 ]
 dependencies = [
     { name = "filelock" },
@@ -3127,6 +3125,8 @@ resolution-markers = [
     "python_full_version < '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'darwin'",
     "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'darwin'",
     "python_full_version < '3.15' and platform_python_implementation == 'PyPy' and sys_platform != 'darwin'",
+    "python_full_version >= '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
+    "python_full_version < '3.15' and platform_python_implementation == 'PyPy' and sys_platform == 'darwin'",
 ]
 dependencies = [
     { name = "filelock" },

@@ -89,8 +89,7 @@ Python.
 
 The `embed_films` Prefect flow (`flows.py`) embeds stale films 256 at a time
 until none are left, retrying a failed batch twice. Its deployment runs after
-each TMDB sync flow completes (`serve_recommendation_flows`), one run at a
-time. If it embedded anything, it queues `refresh_all_recommendations`.
+each TMDB sync flow completes (its `deploy=` trigger), one run at a time. If it embedded anything, it queues `refresh_all_recommendations`.
 
 ### Changing the Model
 

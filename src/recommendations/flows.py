@@ -3,25 +3,39 @@ Prefect flows for recommendations.
 
 `embed_films` embeds every film that's new or has changed since it was last
 embedded, then queues a refresh of everyone's lists on Celery. Its deployment
-runs after each TMDB sync (see `serve_recommendation_flows`), but nothing here
-depends on TMDB: it embeds whatever is in the films table.
+runs after each TMDB sync. The TMDB flows are imported only for their names:
+the flow itself embeds whatever is in the films table.
+
+Deployments are registered by prefect-django (`manage.py deploy_flows`) and
+run by the worker on the `recommendations` work pool (`PREFECT_DJANGO` in
+settings).
 """
 
 from __future__ import annotations
 
-from prefect import flow, get_run_logger, task
+from prefect import get_run_logger, task
+from prefect.events import DeploymentEventTrigger
+from prefect_django import flow
 
 from ext.django.db.connections import fresh_connections
+from integrations.tmdb.flows import backfill_details, discover_films, sync_changes
 from recommendations.embeddings import embed_films as embed_film_batch
-from recommendations.embeddings import (
-    films_needing_embeddings,
-    get_embedder,
-)
+from recommendations.embeddings import films_needing_embeddings, get_embedder
 from recommendations.tasks import refresh_all_recommendations
 
-EMBED_FILMS_FLOW_NAME = "recommendations-embed-films"
-EMBED_FILMS_DEPLOYMENT = f"{EMBED_FILMS_FLOW_NAME}/embed-films"
 EMBED_BATCH_SIZE = 256
+
+# The TMDB flows that add or change films.
+TMDB_SYNC_FLOWS = [sync_changes, discover_films, backfill_details]
+
+AFTER_TMDB_SYNC = DeploymentEventTrigger(
+    name="After a TMDB sync",
+    expect={"prefect.flow-run.Completed"},
+    match_related={
+        "prefect.resource.role": "flow",
+        "prefect.resource.name": [f.name for f in TMDB_SYNC_FLOWS],
+    },
+)
 
 
 @task(retries=2, retry_delay_seconds=30, task_run_name="embed batch {batch}")
@@ -34,7 +48,10 @@ def embed_batch(batch: int, batch_size: int) -> int:
         return embed_film_batch(films, embedder)
 
 
-@flow(name=EMBED_FILMS_FLOW_NAME)
+@flow(
+    name="recommendations-embed-films",
+    deploy={"concurrency_limit": 1, "triggers": [AFTER_TMDB_SYNC]},
+)
 def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int:
     """
     Embeds films that are new or have changed since they were embedded.

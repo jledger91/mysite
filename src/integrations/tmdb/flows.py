@@ -7,9 +7,10 @@ Prefect flows for syncing films from TMDB.
 - `backfill_details`: fetches details (runtime, genres, credits) for films
   that only came from discover, most-voted first.
 
-Deployments are served by `manage.py serve_tmdb_flows`, and the flows can be
-run directly with `manage.py sync_with_tmdb`. Django is set up by the
-`prefect-django` plugin (packages/prefect-django) when Prefect is imported.
+Deployments are registered by prefect-django (`manage.py deploy_flows`) and
+run by the worker on the `tmdb` work pool (`PREFECT_DJANGO` in settings). The
+flows can also be run directly with `manage.py sync_with_tmdb`. prefect-django
+also sets Django up when Prefect is imported.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from typing import NamedTuple
 
 from django.db.models import F
 from more_itertools import chunked
-from prefect import flow, get_run_logger, task
+from prefect import get_run_logger, task
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import (
     FlowFilter,
@@ -33,6 +34,7 @@ from prefect.client.schemas.objects import StateType
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.futures import PrefectFuture, wait
 from prefect.task_runners import ThreadPoolTaskRunner
+from prefect_django import flow
 from requests import HTTPError
 
 from ext.django.db.connections import fresh_connections
@@ -50,8 +52,6 @@ from integrations.tmdb.upserts import upsert_films, upsert_genres
 YEARS_PER_PARTITION = 10
 DETAIL_BATCH_SIZE = 100
 MAX_WORKERS = 8
-SYNC_CHANGES_FLOW_NAME = "tmdb-sync-changes"
-BACKFILL_DETAILS_FLOW_NAME = "tmdb-backfill-details"
 
 
 class Partition(NamedTuple):
@@ -135,7 +135,7 @@ def _last_synced_changes_date() -> datetime.date | None:
 
     with get_client(sync_client=True) as client:
         runs = client.read_flow_runs(
-            flow_filter=FlowFilter(name=FlowFilterName(any_=[SYNC_CHANGES_FLOW_NAME])),
+            flow_filter=FlowFilter(name=FlowFilterName(any_=[sync_changes.name])),
             flow_run_filter=FlowRunFilter(
                 state=FlowRunFilterState(
                     type=FlowRunFilterStateType(any_=[StateType.COMPLETED])
@@ -289,8 +289,9 @@ def discover_films(
 
 
 @flow(
-    name=SYNC_CHANGES_FLOW_NAME,
+    name="tmdb-sync-changes",
     task_runner=ThreadPoolTaskRunner(max_workers=MAX_WORKERS),
+    deploy={"cron": "0 3 * * *"},
 )
 def sync_changes(
     start_date: datetime.date | None = None,
@@ -326,7 +327,7 @@ def sync_changes(
 
 
 @flow(
-    name=BACKFILL_DETAILS_FLOW_NAME,
+    name="tmdb-backfill-details",
     task_runner=ThreadPoolTaskRunner(max_workers=MAX_WORKERS),
 )
 def backfill_details(min_votes: int = 0, limit: int | None = None) -> int:
