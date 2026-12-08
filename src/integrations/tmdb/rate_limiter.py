@@ -1,3 +1,5 @@
+import logging
+
 import backoff
 from ratelimit import limits, sleep_and_retry
 from requests.exceptions import HTTPError, RequestException
@@ -18,6 +20,9 @@ def tmdb_rate_limit(func):
         (HTTPError, RequestException),
         max_tries=5,
         jitter=backoff.full_jitter,
+        # Callers handle what's given up on (deleted films 404, say), and
+        # anything they don't is raised and logged there.
+        giveup_log_level=logging.DEBUG,
         giveup=lambda e: (
             isinstance(e, HTTPError)
             and e.response is not None
