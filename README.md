@@ -59,7 +59,7 @@ Log in with your superuser credentials.
 | `run-migrations`                 | Applies migrations, then exits, before the others start.            |                          |
 | `django`                         | The Django development server.                                      | `http://localhost:8000`  |
 | `redis`                          | The Celery broker.                                                  |                          |
-| `celery`, `celery-beat`          | Celery worker and scheduler, for small event-driven tasks.          |                          |
+| `celery`                         | Celery worker, for small event-driven tasks.                        |                          |
 | `prefect-server`                 | The [Prefect](https://docs.prefect.io/) server and UI.              | `http://localhost:4200`  |
 | `prefect-worker`                 | Serves the TMDB sync flows.                                         |                          |
 | `prefect-recommendations-worker` | Serves the film embedding flow.                                     |                          |
