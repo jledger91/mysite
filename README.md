@@ -61,8 +61,9 @@ Log in with your superuser credentials.
 | `redis`                          | The Celery broker.                                                  |                          |
 | `celery`                         | Celery worker, for small event-driven tasks.                        |                          |
 | `prefect-server`                 | The [Prefect](https://docs.prefect.io/) server and UI.              | `http://localhost:4200`  |
-| `prefect-worker`                 | Serves the TMDB sync flows.                                         |                          |
-| `prefect-recommendations-worker` | Serves the film embedding flow.                                     |                          |
+| `deploy-flows`                   | Creates the work pools and registers the flow deployments, then exits. |                       |
+| `prefect-worker-tmdb`            | Runs the TMDB sync flows from the `tmdb` work pool.                 |                          |
+| `prefect-worker-recommendations` | Runs the film embedding flow from the `recommendations` work pool.  |                          |
 
 Two more only run under a [Compose profile](https://docs.docker.com/compose/how-tos/profiles/):
 
@@ -90,7 +91,10 @@ Django apps live in `src/`:
 
 [prefect-django](https://github.com/jledger91/prefect-django), a Prefect
 plugin installed from its own repository, calls `django.setup()` whenever
-Prefect is imported, so flows can use the ORM without boilerplate.
+Prefect is imported, so flows can use the ORM without boilerplate. It also
+deploys the flows in each app's `flows.py`, named after the flow. Each app's
+flows go to its work pool in `PREFECT_DJANGO["WORK_POOLS"]`, and a flow's
+`deploy=` options (in `prefect_django.flow`) add any schedule or trigger.
 
 
 ## Development
@@ -164,20 +168,21 @@ Migrations are applied automatically on startup.
 ### Syncing Films from TMDB
 
 Films are synced from TMDB by Prefect flows in
-`src/integrations/tmdb/flows.py`. The `prefect-worker` container serves three
-deployments, which you can run and monitor in the Prefect UI at
-`http://localhost:4200`:
+`src/integrations/tmdb/flows.py`. prefect-django registers a deployment for
+each (the `deploy-flows` service runs `manage.py deploy_flows` on startup), and
+`prefect-worker-tmdb` runs them from the `tmdb` work pool. There are three,
+which you can run and monitor in the Prefect UI at `http://localhost:4200`:
 
-- **`tmdb-discover-films/discover`**: an on-demand backfill. Run it from the
+- **`tmdb-discover-films/tmdb-discover-films`**: an on-demand backfill. Run it from the
   UI's *Run → Custom run* with any of `countries` (ISO alpha-2, e.g.
   `["GB", "FR"]`; empty means every country), `year_from`, `year_to`,
   `original_language` (ISO 639-1, e.g. `"ko"`) and `genres` (TMDB genre IDs,
   all must match).
-- **`tmdb-sync-changes/daily-changes`**: runs at 03:00 UTC every day. It upserts
-  every film TMDB reports as changed since the last successful run.
-- **`tmdb-backfill-details/backfill`**: an on-demand backfill of details
-  (runtime, genres, and cast and crew credits) for films that so far have only
-  come from discover, most-voted first. Optional `min_votes` and `limit`; a
+- **`tmdb-sync-changes/tmdb-sync-changes`**: runs at 03:00 UTC every day. It
+  upserts every film TMDB reports as changed since the last successful run.
+- **`tmdb-backfill-details/tmdb-backfill-details`**: an on-demand backfill of
+  details (runtime, genres, and cast and crew credits) for films that so far
+  have only come from discover, most-voted first. Optional `min_votes` and `limit`; a
   re-run resumes where the last one stopped.
 
 Each run's tasks, retries and logs are visible in the UI. Syncs are idempotent
@@ -212,9 +217,10 @@ Film embeddings come from the
 [`all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)
 sentence-transformers model, run locally on the CPU and stored with pgvector.
 The model is downloaded on first use and cached in the `hf_cache` volume. The
-`recommendations-embed-films/embed-films` deployment, served by
-`prefect-recommendations-worker`, embeds new or changed films after every TMDB
-sync and then refreshes everyone's recommendations. To run it yourself:
+`recommendations-embed-films/recommendations-embed-films` deployment, run by
+`prefect-worker-recommendations` from the `recommendations` work pool, embeds
+new or changed films after every TMDB sync and then refreshes everyone's
+recommendations. To run it yourself:
 ```
 make embed-films
 make embed-films args="--no-refresh"
