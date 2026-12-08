@@ -1,102 +1,110 @@
-x-postgres-environment: &postgres-env
-  POSTGRES_HOST: ${POSTGRES_HOST}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-  POSTGRES_USER: ${POSTGRES_USER}
+x-postgres-credentials: &postgres-credentials
   POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
-x-django-environment: &django-env
-  <<: *postgres-env
-  DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT}
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
-  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-}
-  DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+x-django-env: &django-env
+  <<: *postgres-credentials
+  POSTGRES_HOST: ${POSTGRES_HOST}
   DJANGO_SETTINGS_MODULE: config.settings.${DEPLOYMENT_ENVIRONMENT}
-  STATIC_ROOT: ${STATIC_ROOT}
-  MEDIA_ROOT: ${MEDIA_ROOT}
-  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
-  TMDB_API_KEY: ${TMDB_API_KEY}
-  TMDB_READ_ACCESS_TOKEN: ${TMDB_READ_ACCESS_TOKEN}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+
+x-prefect-env: &prefect-env
   PREFECT_API_URL: http://prefect-server:4200/api
+  # Lets the prefect-django plugin set Django up when Prefect is imported.
   PREFECT_PLUGINS_ENABLED: "true"
   PREFECT_PLUGINS_STRICT: "true"
-  HF_HOME: /hf-cache
 
 x-django-service: &django-service
-  image: "mysite"
+  image: mysite
   build:
     context: .
     args:
-      - DEPLOYMENT_ENVIRONMENT=${DEPLOYMENT_ENVIRONMENT}
-  environment:
-      <<: *django-env
-  volumes:
-      - ./src/:/app/src
-      - django_static:${STATIC_ROOT}
-      - django_media:${MEDIA_ROOT}
-      - hf_cache:/hf-cache
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT}
+
+x-after-migrations: &after-migrations
+  run-migrations:
+    condition: service_completed_successfully
 
 services:
   postgres:
-    container_name: "postgres"
+    container_name: postgres
     # Postgres with the pgvector extension, for film embeddings.
     image: pgvector/pgvector:pg19-trixie
     environment:
-      <<: *postgres-env
+      <<: *postgres-credentials
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      # Check over TCP so the temporary socket-only server used during first-run init doesn't count as ready.
+      # Over TCP, so the socket-only server used during first-run init
+      # doesn't count as ready.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 1s
       timeout: 5s
       retries: 10
       start_period: 30s
 
-  run-migrations:
-    container_name: "run-migrations"
-    command: migrate
-    <<: *django-service
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  django:
-    container_name: "django"
-    <<: *django-service
-    ports:
-      - "0.0.0.0:8000:8000"
-    depends_on:
-      run-migrations:
-        condition: service_completed_successfully
-
   redis:
-    container_name: "redis"
+    container_name: redis
     image: redis:7-alpine
     ports:
       - "0.0.0.0:6379:6379"
     volumes:
       - redis_data:/data
 
-  celery:
-    container_name: "celery"
-    command: celery -A config worker -l info --concurrency=4
+  run-migrations:
     <<: *django-service
+    container_name: run-migrations
+    command: migrate
+    environment:
+      <<: *django-env
+    volumes:
+      - ./src:/app/src
     depends_on:
-      - django
-      - redis
+      postgres:
+        condition: service_healthy
 
-  celery-beat:
-    container_name: "celery-beat"
-    command: celery -A config beat -l info
+  django:
     <<: *django-service
+    container_name: django
+    environment:
+      <<: *django-env
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-}
+      STATIC_ROOT: ${STATIC_ROOT}
+      MEDIA_ROOT: ${MEDIA_ROOT}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+    volumes:
+      - ./src:/app/src
+      - django_static:${STATIC_ROOT}
+      - django_media:${MEDIA_ROOT}
+    ports:
+      - "0.0.0.0:8000:8000"
     depends_on:
-      - django
-      - redis
+      <<: *after-migrations
+
+  celery:
+    <<: *django-service
+    container_name: celery
+    command: celery -A config worker -l info --concurrency=4
+    environment:
+      <<: *django-env
+    volumes:
+      - ./src:/app/src
+    depends_on:
+      <<: *after-migrations
+      redis:
+        condition: service_started
 
   celery-flower:
-    command: celery -A config flower --port=5555
     <<: *django-service
+    container_name: celery-flower
+    command: celery -A config flower --port=5555
+    environment:
+      <<: *django-env
+    volumes:
+      - ./src:/app/src
     ports:
       - "0.0.0.0:5555:5555"
     profiles:
@@ -105,8 +113,8 @@ services:
       - celery
 
   prefect-server:
-    container_name: "prefect-server"
-    image: "mysite"
+    container_name: prefect-server
+    image: mysite
     command: prefect server start --host 0.0.0.0 --port 4200
     environment:
       PREFECT_HOME: /prefect
@@ -121,30 +129,41 @@ services:
       retries: 20
       start_period: 20s
 
-  prefect-worker:
-    container_name: "prefect-worker"
+  prefect-worker-tmdb:
+    <<: *django-service
+    container_name: prefect-worker-tmdb
     command: serve_tmdb_flows
-    <<: *django-service
+    environment:
+      <<: [*django-env, *prefect-env]
+      TMDB_API_KEY: ${TMDB_API_KEY}
+      TMDB_READ_ACCESS_TOKEN: ${TMDB_READ_ACCESS_TOKEN}
+    volumes:
+      - ./src:/app/src
     depends_on:
+      <<: *after-migrations
       prefect-server:
         condition: service_healthy
-      run-migrations:
-        condition: service_completed_successfully
 
-  # Serves the recommendation flows. Separate from prefect-worker, so the
-  # embedding model's memory stays out of TMDB syncs.
-  prefect-recommendations-worker:
-    container_name: "prefect-recommendations-worker"
-    command: serve_recommendation_flows
+  # Serves the recommendation flows, and runs the embedding model. Separate
+  # from prefect-worker, so the model's memory stays out of TMDB syncs. Also
+  # runs `make embed-films`.
+  prefect-worker-recommendations:
     <<: *django-service
+    container_name: prefect-worker-recommendations
+    command: serve_recommendation_flows
+    environment:
+      <<: [*django-env, *prefect-env]
+      HF_HOME: /hf-cache
+    volumes:
+      - ./src:/app/src
+      - hf_cache:/hf-cache
     depends_on:
+      <<: *after-migrations
       prefect-server:
         condition: service_healthy
-      run-migrations:
-        condition: service_completed_successfully
 
   nginx:
-    container_name: "nginx"
+    container_name: nginx
     image: nginx:latest
     ports:
       - "0.0.0.0:80:80"
