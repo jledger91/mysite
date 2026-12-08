@@ -18,6 +18,7 @@ from prefect.events import DeploymentEventTrigger
 from prefect_django import flow
 
 from ext.django.db.connections import fresh_connections
+from ext.prefect.flow_runs import cancel_superseded_runs
 from integrations.tmdb.flows.backfill_details import backfill_details
 from integrations.tmdb.flows.discover_films import discover_films
 from integrations.tmdb.flows.sync_changes import sync_changes
@@ -65,6 +66,13 @@ def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int
     """
 
     logger = get_run_logger()
+
+    # Each TMDB sync triggers a run, so several can queue up behind a long
+    # one. This run embeds everything outstanding when it starts, which
+    # covers what those queued before now were for.
+    if superseded := cancel_superseded_runs():
+        logger.info(f"Cancelled waiting runs this one covers: {', '.join(superseded)}")
+
     total = 0
     batch = 1
     while embedded := embed_batch(batch, batch_size):

@@ -3,6 +3,22 @@ x-postgres-credentials: &postgres-credentials
   POSTGRES_USER: ${POSTGRES_USER}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
 
+# Prefect's own database, apart from the app's: Prefect writes run states,
+# events and logs constantly, and SQLite (its default) locks under that load.
+x-prefect-postgres-credentials: &prefect-postgres-credentials
+  POSTGRES_DB: prefect
+  POSTGRES_USER: ${PREFECT_POSTGRES_USER:-prefect}
+  POSTGRES_PASSWORD: ${PREFECT_POSTGRES_PASSWORD:-prefect}
+
+x-postgres-healthcheck: &postgres-healthcheck
+  # Over TCP, so the socket-only server used during first-run init doesn't
+  # count as ready.
+  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+  interval: 1s
+  timeout: 5s
+  retries: 10
+  start_period: 30s
+
 x-django-env: &django-env
   <<: *postgres-credentials
   POSTGRES_HOST: ${POSTGRES_HOST}
@@ -36,14 +52,16 @@ services:
       <<: *postgres-credentials
     volumes:
       - postgres_data:/var/lib/postgresql
-    healthcheck:
-      # Over TCP, so the socket-only server used during first-run init
-      # doesn't count as ready.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-      interval: 1s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
+    healthcheck: *postgres-healthcheck
+
+  prefect-postgres:
+    container_name: prefect-postgres
+    image: postgres:19-trixie
+    environment:
+      <<: *prefect-postgres-credentials
+    volumes:
+      - prefect_postgres_data:/var/lib/postgresql
+    healthcheck: *postgres-healthcheck
 
   redis:
     container_name: redis
@@ -122,11 +140,9 @@ services:
     image: mysite
     command: prefect server start --host 0.0.0.0 --port 4200
     environment:
-      PREFECT_HOME: /prefect
+      PREFECT_SERVER_DATABASE_CONNECTION_URL: "postgresql+asyncpg://${PREFECT_POSTGRES_USER:-prefect}:${PREFECT_POSTGRES_PASSWORD:-prefect}@prefect-postgres:5432/prefect"
     ports:
       - "0.0.0.0:4200:4200"
-    volumes:
-      - prefect_data:/prefect
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:4200/api/health"]
       interval: 5s
@@ -135,6 +151,8 @@ services:
       start_period: 20s
     depends_on:
       <<: *after-migrations
+      prefect-postgres:
+        condition: service_healthy
 
   deploy-flows:
     <<: *django-service
@@ -204,5 +222,5 @@ volumes:
   django_media:
   postgres_data:
   redis_data:
-  prefect_data:
+  prefect_postgres_data:
   hf_cache:
