@@ -207,3 +207,12 @@ def test_listing_films_does_not_query_per_film(client, django_assert_max_num_que
 
     assert response.status_code == 200
     assert response.json()["count"] == 5
+
+
+def test_browsable_films_page_does_not_list_every_person(client):
+    PersonFactory(name="Uncredited Person")
+
+    response = client.get(reverse("api:films:films-list"), HTTP_ACCEPT="text/html")
+
+    assert response.status_code == 200
+    assert b"Uncredited Person" not in response.content
