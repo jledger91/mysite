@@ -21,10 +21,10 @@ class FilmFilter(filters.FilterSet):
     max_duration = filters.DurationFilter("duration", lookup_expr="lte")
     synopsis = filters.CharFilter("synopsis", lookup_expr="icontains")
     genre = filters.ModelMultipleChoiceFilter(
-        field_name="genres__name",
         to_field_name="name",
         queryset=Genre.objects.all(),
         label="Genre name. Repeatable; films matching any are returned.",
+        method="filter_genre",
     )
     rating = filters.MultipleChoiceFilter(
         "rating",
@@ -89,8 +89,16 @@ class FilmFilter(filters.FilterSet):
         ]
     )
 
-    # Both filter through a subquery: joining credits would repeat a film once
-    # per matching credit, e.g. for someone who wrote and directed it.
+    # These filter through a subquery: a join would repeat a film once per
+    # match (each of its genres asked for, or someone who wrote and directed
+    # it), and removing the repeats means comparing every matching film.
+    def filter_genre(self, queryset, name, value):
+        if not value:
+            return queryset
+        return queryset.filter(
+            pk__in=Film.genres.through.objects.filter(genre__in=value).values("film_id")
+        )
+
     def filter_person(self, queryset, name, value):
         if not value:
             return queryset

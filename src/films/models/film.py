@@ -79,6 +79,10 @@ class Film(models.Model):
             # Letterboxd imports match films on title, ignoring case.
             models.Index(Lower("title"), name="film_title_lower"),
             models.Index(Lower("original_title"), name="film_original_title_lower"),
+            # The films endpoint's default order, so a page reads from it.
+            models.Index(
+                models.F("release_date").desc(), "title", name="film_newest_first"
+            ),
         ]
 
     def __str__(self):
