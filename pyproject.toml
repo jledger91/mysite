@@ -24,7 +24,7 @@ dependencies = [
     "pycountry>=24.6.1,<25",
     "more-itertools>=10.7.0,<11",
     "prefect>=3,<4",
-    "prefect-django",
+    "prefect-django==0.4.1",
     "djangorestframework-stubs>=3.18.2",
     "numpy>=2",
     "pgvector>=0.4",
@@ -47,7 +47,6 @@ dev = [
 package = false
 
 [tool.uv.sources]
-prefect-django = { git = "https://github.com/jledger91/prefect-django", tag = "v0.4.0" }
 # CPU-only PyTorch: the default Linux wheels bundle ~3 GB of CUDA libraries.
 torch = { index = "pytorch-cpu" }
 
