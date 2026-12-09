@@ -8,7 +8,17 @@ from django.contrib.postgres.search import (
     TrigramWordSimilarity,
 )
 from django.db import models
-from django.db.models import Case, F, FloatField, Q, Value, When
+from django.db.models import (
+    Avg,
+    Case,
+    F,
+    FloatField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.functions import Coalesce, Ln
 
 SEARCH_EXACT_TITLE_BONUS = 1.0
@@ -32,6 +42,25 @@ def popularity_boost_expression():
 
 
 class FilmQuerySet(models.QuerySet):
+    def with_average_score(self) -> FilmQuerySet:
+        """
+        Annotates `average_score`, the mean of the film's review ratings.
+
+        A subquery per film rather than a join and GROUP BY: grouping would
+        aggregate every film before a page of them could be picked, where
+        this only scores the films returned.
+        """
+
+        from reviews.models import Review
+
+        scores = (
+            Review.objects.filter(film=OuterRef("pk"))
+            .values("film")
+            .annotate(average=Avg("rating"))
+            .values("average")
+        )
+        return self.annotate(average_score=Subquery(scores, output_field=FloatField()))
+
     def search(self, query: str) -> FilmQuerySet:
         """
         Filters to films matching `query` and orders them by `search_rank`.

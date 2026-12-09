@@ -1,4 +1,3 @@
-from django.db.models import Avg
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
 
@@ -13,7 +12,7 @@ class FilmsViewSet(viewsets.ModelViewSet):
 
     queryset = (
         Film.objects.prefetch_related("genres", "credits__person")
-        .annotate(average_score=Avg("review__rating"))
+        .with_average_score()
         .order_by("-release_date", "title")
     )
     serializer_class = FilmSerializer

@@ -2,7 +2,7 @@ import pytest
 from django.urls import reverse
 
 from films.models import Credit
-from films.tests.factories import FilmFactory
+from films.tests.factories import FilmFactory, GenreFactory
 from people.tests.factories import CreditFactory, PersonFactory
 from reviews.tests.factories import ReviewFactory
 
@@ -163,6 +163,37 @@ def test_films_can_be_filtered_by_person_and_role(client):
     assert film_ids({"person": clint.pk, "role": "director"}) == [
         directed_and_starred.pk
     ]
+
+
+def test_films_can_be_filtered_by_genre(client):
+    horror, comedy = GenreFactory(name="Horror"), GenreFactory(name="Comedy")
+    scary = FilmFactory(poster=None, genres=[horror])
+    funny = FilmFactory(poster=None, genres=[comedy])
+    both = FilmFactory(poster=None, genres=[horror, comedy])
+    FilmFactory(poster=None)
+
+    def film_ids(params):
+        response = client.get(reverse("api:films:films-list"), params)
+        assert response.json()["count"] == len(response.json()["results"])
+        return sorted(film["id"] for film in response.json()["results"])
+
+    assert film_ids({"genre": "Horror"}) == sorted([scary.pk, both.pk])
+    # Once each, though one film has both genres.
+    assert film_ids({"genre": ["Horror", "Comedy"]}) == sorted(
+        [scary.pk, funny.pk, both.pk]
+    )
+
+
+def test_films_have_their_average_review_score(client):
+    reviewed = FilmFactory(poster=None)
+    ReviewFactory(film=reviewed, rating=6)
+    ReviewFactory(film=reviewed, rating=9)
+    unreviewed = FilmFactory(poster=None)
+
+    response = client.get(reverse("api:films:films-list"))
+
+    scores = {f["id"]: f["averageScore"] for f in response.json()["results"]}
+    assert scores == {reviewed.pk: 7.5, unreviewed.pk: None}
 
 
 def test_listing_films_does_not_query_per_film(client, django_assert_max_num_queries):
