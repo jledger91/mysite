@@ -48,6 +48,10 @@ services:
     container_name: postgres
     # Postgres with the pgvector extension, for film embeddings.
     image: pgvector/pgvector:pg19-trixie
+    # Room for a parallel build of the embeddings' HNSW index, which keeps its
+    # graph in shared memory (`recommendations.embedding_index.BUILD_MEMORY`).
+    # Docker's 64 MB default makes the build fail.
+    shm_size: 3gb
     environment:
       <<: *postgres-credentials
     volumes:

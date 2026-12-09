@@ -8,7 +8,7 @@ from films.tests.factories import FilmFactory
 from integrations.tmdb.flows.backfill_details import backfill_details
 from integrations.tmdb.flows.discover_films import discover_films
 from integrations.tmdb.flows.sync_changes import sync_changes
-from recommendations import flows
+from recommendations import embedding_index, flows
 from recommendations.models import FilmEmbedding
 from recommendations.tests.helpers import SPACE, make_film
 from reviews.models import Review
@@ -54,6 +54,41 @@ class TestEmbedFilms:
             assert flows.embed_films() == 0
 
         refresh.assert_not_called()
+
+    def test_rebuilds_the_index_around_a_big_run(self):
+        make_film(SPACE, "space")
+        drop = mock.patch.object(
+            embedding_index, "drop_index", wraps=embedding_index.drop_index
+        )
+
+        with drop as dropped:
+            flows.embed_films(refresh=False)
+
+        dropped.assert_called_once()
+        assert embedding_index._index_state() is True
+
+    def test_keeps_the_index_for_a_small_run(self, monkeypatch):
+        monkeypatch.setattr(embedding_index, "REBUILD_FRACTION", 0.5)
+        for i in range(3):
+            make_film(SPACE, f"space {i}")
+        flows.embed_films(refresh=False)
+        make_film(SPACE, "one more")
+
+        with mock.patch.object(embedding_index, "drop_index") as dropped:
+            assert flows.embed_films(refresh=False) == 1
+
+        dropped.assert_not_called()
+
+    def test_rebuilds_the_index_when_embedding_fails(self):
+        make_film(SPACE, "space")
+        failing = mock.patch.object(
+            flows, "_embed_batches", side_effect=RuntimeError("encoder broke")
+        )
+
+        with failing, pytest.raises(RuntimeError, match="encoder broke"):
+            flows.embed_films(refresh=False)
+
+        assert embedding_index._index_state() is True
 
 
 def test_embed_films_deployment_runs_after_tmdb_syncs():

@@ -28,6 +28,7 @@ from ext.prefect.futures import sum_results
 from integrations.tmdb.flows.backfill_details import backfill_details
 from integrations.tmdb.flows.discover_films import discover_films
 from integrations.tmdb.flows.sync_changes import sync_changes
+from recommendations import embedding_index
 from recommendations.embeddings import (
     FilmDocument,
     film_ids_needing_embeddings,
@@ -58,6 +59,18 @@ def find_films_to_embed() -> list[int]:
     return film_ids_needing_embeddings(get_embedder().name)
 
 
+@task(retries=2, retry_delay_seconds=30)
+def drop_index_if_worth_it(films_to_embed: int) -> bool:
+    if not embedding_index.worth_rebuilding(films_to_embed):
+        return False
+    return embedding_index.drop_index()
+
+
+@task(retries=2, retry_delay_seconds=30)
+def build_index() -> bool:
+    return embedding_index.build_index()
+
+
 @task(retries=2, retry_delay_seconds=30, task_run_name="load batch {batch}")
 def load_batch(batch: int, film_ids: list[int]) -> list[FilmDocument]:
     return load_documents(film_ids, get_embedder().name)
@@ -85,7 +98,9 @@ def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int
     Embeds films that are new or have changed since they were embedded.
 
     The films are found once, then embedded in batches: while one batch is
-    encoded, the next is loaded and the last saved.
+    encoded, the next is loaded and the last saved. When a run embeds a good
+    share of films, the embeddings' index is dropped first and rebuilt after,
+    which is quicker than updating it film by film (see `embedding_index`).
 
     Args:
         batch_size: Films embedded per batch.
@@ -105,7 +120,31 @@ def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int
     batches = list(chunked(film_ids, batch_size))
     logger.info(f"{len(film_ids)} films need embeddings, in {len(batches)} batches.")
 
+    if drop_index_if_worth_it(len(film_ids)):
+        logger.info("Dropped the embeddings' index, to rebuild once they're saved.")
+
     progress = _Progress(len(film_ids), logger)
+    try:
+        total = _embed_batches(batches, progress)
+    finally:
+        # Also repairs the index if an earlier run stopped before rebuilding.
+        started = time.monotonic()
+        if build_index():
+            logger.info(
+                f"Built the embeddings' index in {_duration(time.monotonic() - started)}."
+            )
+
+    logger.info(f"Embedded {total} films in {progress.elapsed_text()}.")
+    if refresh and total:
+        refresh_all_recommendations.delay()
+        logger.info("Queued a refresh of every reviewer's recommendations.")
+
+    return total
+
+
+def _embed_batches(batches: list[list[int]], progress: _Progress) -> int:
+    """Loads the next batch and saves the last while each one encodes."""
+
     saves: list[PrefectFuture[int]] = []
     next_load = load_batch.submit(1, batches[0]) if batches else None
     for number in range(1, len(batches) + 1):
@@ -116,13 +155,12 @@ def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int
         saves.append(save_batch.submit(number, documents, vectors))
         progress.add(len(documents))
 
-    total = sum_results(saves, "saves")
-    logger.info(f"Embedded {total} films in {progress.elapsed_text()}.")
-    if refresh and total:
-        refresh_all_recommendations.delay()
-        logger.info("Queued a refresh of every reviewer's recommendations.")
+    return sum_results(saves, "saves")
 
-    return total
+
+def _duration(seconds: float) -> str:
+    minutes, seconds = divmod(round(seconds), 60)
+    return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
 
 
 class _Progress:
@@ -151,5 +189,4 @@ class _Progress:
         )
 
     def elapsed_text(self) -> str:
-        minutes, seconds = divmod(round(time.monotonic() - self.started), 60)
-        return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
+        return _duration(time.monotonic() - self.started)
