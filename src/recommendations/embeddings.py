@@ -9,7 +9,7 @@ runs a small sentence-transformers model locally on the CPU, which is free.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import TYPE_CHECKING, Iterable, Protocol
+from typing import TYPE_CHECKING, Iterable, NamedTuple, Protocol
 
 import numpy as np
 from django.conf import settings
@@ -139,27 +139,68 @@ def films_needing_embeddings(embedder_name: str) -> QuerySet[Film]:
     )
 
 
-def embed_films(films: Iterable[Film], embedder: Embedder | None = None) -> int:
-    """
-    Embeds the films and saves their embeddings. Each film needs the
-    `source_hash` annotation from `with_source_hash`.
-    """
+class FilmDocument(NamedTuple):
+    """A film's embedded text, and the source hash to save with its vector."""
+
+    film_id: int
+    text: str
+    source_hash: str
+
+
+def film_ids_needing_embeddings(embedder_name: str) -> list[int]:
+    """The pks of `films_needing_embeddings`, in pk order."""
+
+    return list(
+        films_needing_embeddings(embedder_name)
+        .prefetch_related(None)
+        .values_list("pk", flat=True)
+    )
+
+
+def load_documents(film_ids: Iterable[int], embedder_name: str) -> list[FilmDocument]:
+    """The documents to embed for the films, as they are now."""
+
+    from films.models import Film
+
+    films = with_source_hash(Film.objects.filter(pk__in=film_ids), embedder_name)
+    return [
+        FilmDocument(film.pk, film_document(film), film.source_hash)
+        for film in films.prefetch_related("genres").order_by("pk")
+    ]
+
+
+def save_embeddings(documents: list[FilmDocument], vectors: np.ndarray) -> int:
+    """Saves each document's vector as its film's embedding."""
 
     from recommendations.models import FilmEmbedding
 
-    embedder = embedder or get_embedder()
-    films = list(films)
-    if not films:
-        return 0
-
-    vectors = embedder.embed([film_document(film) for film in films])
     FilmEmbedding.objects.bulk_create(
         [
-            FilmEmbedding(film=film, embedding=vector, source_hash=film.source_hash)
-            for film, vector in zip(films, vectors)
+            FilmEmbedding(
+                film_id=document.film_id,
+                embedding=vector,
+                source_hash=document.source_hash,
+            )
+            for document, vector in zip(documents, vectors, strict=True)
         ],
         update_conflicts=True,
         unique_fields=["film"],
         update_fields=["embedding", "source_hash", "updated_at"],
     )
-    return len(films)
+    return len(documents)
+
+
+def embed_films(films: Iterable[Film], embedder: Embedder | None = None) -> int:
+    """
+    Embeds the films and saves their embeddings, in one go. Each film needs
+    the `source_hash` annotation from `with_source_hash`.
+    """
+
+    embedder = embedder or get_embedder()
+    documents = [
+        FilmDocument(film.pk, film_document(film), film.source_hash) for film in films
+    ]
+    if not documents:
+        return 0
+
+    return save_embeddings(documents, embedder.embed([d.text for d in documents]))

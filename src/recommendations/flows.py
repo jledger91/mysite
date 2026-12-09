@@ -13,19 +13,32 @@ settings).
 
 from __future__ import annotations
 
+import time
+
+import numpy as np
+from more_itertools import chunked
 from prefect import get_run_logger
 from prefect.events import DeploymentEventTrigger
+from prefect.futures import PrefectFuture
+from prefect.task_runners import ThreadPoolTaskRunner
 from prefect_django import flow, task
 
 from ext.prefect.flow_runs import cancel_superseded_runs
+from ext.prefect.futures import sum_results
 from integrations.tmdb.flows.backfill_details import backfill_details
 from integrations.tmdb.flows.discover_films import discover_films
 from integrations.tmdb.flows.sync_changes import sync_changes
-from recommendations.embeddings import embed_films as embed_film_batch
-from recommendations.embeddings import films_needing_embeddings, get_embedder
+from recommendations.embeddings import (
+    FilmDocument,
+    film_ids_needing_embeddings,
+    get_embedder,
+    load_documents,
+    save_embeddings,
+)
 from recommendations.tasks import refresh_all_recommendations
 
-EMBED_BATCH_SIZE = 256
+EMBED_BATCH_SIZE = 1024
+PROGRESS_INTERVAL_SECONDS = 60
 
 # The TMDB flows that add or change films.
 TMDB_SYNC_FLOWS = [sync_changes, discover_films, backfill_details]
@@ -40,25 +53,42 @@ AFTER_TMDB_SYNC = DeploymentEventTrigger(
 )
 
 
-@task(retries=2, retry_delay_seconds=30, task_run_name="embed batch {batch}")
-def embed_batch(batch: int, batch_size: int) -> int:
-    """Embeds the next `batch_size` films needing it; returns how many."""
+@task(retries=2, retry_delay_seconds=30)
+def find_films_to_embed() -> list[int]:
+    return film_ids_needing_embeddings(get_embedder().name)
 
-    embedder = get_embedder()
-    films = films_needing_embeddings(embedder.name)[:batch_size]
-    return embed_film_batch(films, embedder)
+
+@task(retries=2, retry_delay_seconds=30, task_run_name="load batch {batch}")
+def load_batch(batch: int, film_ids: list[int]) -> list[FilmDocument]:
+    return load_documents(film_ids, get_embedder().name)
+
+
+@task(task_run_name="encode batch {batch}")
+def encode_batch(batch: int, documents: list[FilmDocument]) -> np.ndarray:
+    return get_embedder().embed([document.text for document in documents])
+
+
+@task(retries=2, retry_delay_seconds=30, task_run_name="save batch {batch}")
+def save_batch(batch: int, documents: list[FilmDocument], vectors: np.ndarray) -> int:
+    return save_embeddings(documents, vectors)
 
 
 @flow(
     name="recommendations-embed-films",
+    # Loading and saving run in threads while the flow encodes, one batch at
+    # a time: the model already uses every core.
+    task_runner=ThreadPoolTaskRunner(max_workers=4),
     deploy={"concurrency_limit": 1, "triggers": [AFTER_TMDB_SYNC]},
 )
 def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int:
     """
     Embeds films that are new or have changed since they were embedded.
 
+    The films are found once, then embedded in batches: while one batch is
+    encoded, the next is loaded and the last saved.
+
     Args:
-        batch_size: Films embedded per task.
+        batch_size: Films embedded per batch.
         refresh: Queue a refresh of every reviewer's recommendations
             afterwards, if any films were embedded.
     """
@@ -71,16 +101,55 @@ def embed_films(batch_size: int = EMBED_BATCH_SIZE, refresh: bool = True) -> int
     if superseded := cancel_superseded_runs():
         logger.info(f"Cancelled waiting runs this one covers: {', '.join(superseded)}")
 
-    total = 0
-    batch = 1
-    while embedded := embed_batch(batch, batch_size):
-        total += embedded
-        batch += 1
-        logger.info(f"Embedded {total} films so far.")
+    film_ids = find_films_to_embed()
+    batches = list(chunked(film_ids, batch_size))
+    logger.info(f"{len(film_ids)} films need embeddings, in {len(batches)} batches.")
 
-    logger.info(f"Embedded {total} films.")
+    progress = _Progress(len(film_ids), logger)
+    saves: list[PrefectFuture[int]] = []
+    next_load = load_batch.submit(1, batches[0]) if batches else None
+    for number in range(1, len(batches) + 1):
+        documents = next_load.result()
+        if number < len(batches):
+            next_load = load_batch.submit(number + 1, batches[number])
+        vectors = encode_batch(number, documents)
+        saves.append(save_batch.submit(number, documents, vectors))
+        progress.add(len(documents))
+
+    total = sum_results(saves, "saves")
+    logger.info(f"Embedded {total} films in {progress.elapsed_text()}.")
     if refresh and total:
         refresh_all_recommendations.delay()
         logger.info("Queued a refresh of every reviewer's recommendations.")
 
     return total
+
+
+class _Progress:
+    """Logs how far through a run is, at most once a minute."""
+
+    def __init__(self, total: int, logger):
+        self.total = total
+        self.done = 0
+        self.logger = logger
+        self.started = self.last_logged = time.monotonic()
+
+    def add(self, count: int) -> None:
+        self.done += count
+        now = time.monotonic()
+        due = now - self.last_logged >= PROGRESS_INTERVAL_SECONDS
+        if not due or self.done >= self.total:
+            return
+
+        self.last_logged = now
+        rate = self.done / (now - self.started)
+        minutes_left = (self.total - self.done) / rate / 60
+        self.logger.info(
+            f"Encoded {self.done:,} of {self.total:,} films "
+            f"({self.done / self.total:.0%}), {rate:.0f} films/s, "
+            f"about {minutes_left:.0f} min left."
+        )
+
+    def elapsed_text(self) -> str:
+        minutes, seconds = divmod(round(time.monotonic() - self.started), 60)
+        return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
