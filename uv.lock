@@ -1639,7 +1639,7 @@ requires-dist = [
     { name = "pgvector", specifier = ">=0.4" },
     { name = "pillow", specifier = "==11.2.1" },
     { name = "prefect", specifier = ">=3,<4" },
-    { name = "prefect-django", git = "https://github.com/jledger91/prefect-django?tag=v0.3.0" },
+    { name = "prefect-django", git = "https://github.com/jledger91/prefect-django?tag=v0.4.0" },
     { name = "psycopg2-binary", specifier = "==2.9.10" },
     { name = "pycountry", specifier = ">=24.6.1,<25" },
     { name = "pydantic", specifier = ">=2.11.4,<3" },
@@ -1935,8 +1935,8 @@ wheels = [
 
 [[package]]
 name = "prefect-django"
-version = "0.3.0"
-source = { git = "https://github.com/jledger91/prefect-django?tag=v0.3.0#d5cd05b7cfe8ee82b7319df693810a4b4fed5630" }
+version = "0.4.0"
+source = { git = "https://github.com/jledger91/prefect-django?tag=v0.4.0#138037c85d08df661ad688f2859356edcb69fc03" }
 dependencies = [
     { name = "django" },
     { name = "prefect" },

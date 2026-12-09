@@ -5,10 +5,10 @@ from __future__ import annotations
 import datetime
 from typing import NamedTuple
 
-from prefect import get_run_logger, task
+from prefect import get_run_logger
+from prefect_django import task
 from requests import HTTPError
 
-from ext.django.db.connections import fresh_connections
 from integrations.tmdb.api_clients import MAX_CHANGES_WINDOW_DAYS, TmdbApiClient
 from integrations.tmdb.endpoint_schemas import (
     TmdbDiscoverFilm,
@@ -44,8 +44,7 @@ def sync_genres() -> int:
     """Syncs TMDB's genre list, which films' `genre_ids` refer to."""
 
     genres = [TmdbGenre.model_validate(g) for g in TmdbApiClient().get_genres()]
-    with fresh_connections():
-        return upsert_genres(genres)
+    return upsert_genres(genres)
 
 
 # Discover --------------------------------------------------------------------
@@ -100,8 +99,7 @@ def sync_pages(
         for page in range(first_page, last_page + 1)
         for film in parse_films(client.discover_page(params, page=page)["results"])
     ]
-    with fresh_connections():
-        synced = upsert_films(films)
+    synced = upsert_films(films)
 
     _log_synced(films)
     return synced
@@ -144,8 +142,7 @@ def sync_film_details(tmdb_ids: list[int]) -> int:
         film for film in parse_films(results, schema=TmdbFilmDetail) if not film.adult
     ]
 
-    with fresh_connections():
-        synced = upsert_films(films)
+    synced = upsert_films(films)
 
     _log_synced(films)
     return synced

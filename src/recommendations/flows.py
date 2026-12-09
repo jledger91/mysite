@@ -13,11 +13,10 @@ settings).
 
 from __future__ import annotations
 
-from prefect import get_run_logger, task
+from prefect import get_run_logger
 from prefect.events import DeploymentEventTrigger
-from prefect_django import flow
+from prefect_django import flow, task
 
-from ext.django.db.connections import fresh_connections
 from ext.prefect.flow_runs import cancel_superseded_runs
 from integrations.tmdb.flows.backfill_details import backfill_details
 from integrations.tmdb.flows.discover_films import discover_films
@@ -45,10 +44,9 @@ AFTER_TMDB_SYNC = DeploymentEventTrigger(
 def embed_batch(batch: int, batch_size: int) -> int:
     """Embeds the next `batch_size` films needing it; returns how many."""
 
-    with fresh_connections():
-        embedder = get_embedder()
-        films = films_needing_embeddings(embedder.name)[:batch_size]
-        return embed_film_batch(films, embedder)
+    embedder = get_embedder()
+    films = films_needing_embeddings(embedder.name)[:batch_size]
+    return embed_film_batch(films, embedder)
 
 
 @flow(
