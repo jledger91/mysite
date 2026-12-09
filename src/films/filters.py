@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django_filters import rest_framework as filters
+from django_filters.widgets import QueryArrayWidget
 
 from films.models import Credit, Film, Genre
 from people.models import Person
@@ -61,6 +62,9 @@ class FilmFilter(filters.FilterSet):
         queryset=Person.objects.all(),
         label="Person ID. Repeatable; films crediting any are returned.",
         method="filter_person",
+        # A text box: the default select would list every person in the
+        # browsable API's filter form, which is most of a 45 MB page.
+        widget=QueryArrayWidget,
     )
     role = filters.ChoiceFilter(
         choices=Credit.Role.choices,
