@@ -43,7 +43,7 @@ class Fallback(Fixed):
 
 @pytest.fixture
 def films(db):
-    return [FilmFactory(poster=None).pk for _ in range(5)]
+    return [FilmFactory(poster_url=None).pk for _ in range(5)]
 
 
 def blend(user, *recommenders, limit=20):

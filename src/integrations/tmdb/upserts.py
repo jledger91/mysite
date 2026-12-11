@@ -26,7 +26,7 @@ UPSERT_FIELDS = [
     "original_title",
     "release_date",
     "synopsis",
-    "poster",
+    "poster_url",
     "has_synced_with_tmdb",
     "popularity",
     "vote_average",

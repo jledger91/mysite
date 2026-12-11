@@ -10,7 +10,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_films_get_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     response = client.get(reverse("api:films:films-list"))
     assert response.status_code == 200
@@ -55,7 +55,7 @@ def test_films_post_as_staff_user(client, staff):
 
 
 def test_films_patch_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     film_edit = {
         "title": "TestFilmEdit",
@@ -70,7 +70,7 @@ def test_films_patch_as_unauthenticated_user(client):
 
 
 def test_films_patch_as_authenticated_user(user_client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     film_edit = {
         "title": "TestFilmEdit",
@@ -87,7 +87,7 @@ def test_films_patch_as_authenticated_user(user_client):
 def test_films_patch_as_staff_user(client, staff):
     client.force_login(staff)
 
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     film_edit = {
         "title": "TestFilmEdit",
@@ -102,14 +102,14 @@ def test_films_patch_as_staff_user(client, staff):
 
 
 def test_films_delete_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     response = client.delete(reverse("api:films:films-detail", args=[film.pk]))
     assert response.status_code == 403
 
 
 def test_films_delete_as_authenticated_user(user_client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     response = user_client.delete(reverse("api:films:films-detail", args=[film.pk]))
     assert response.status_code == 403
@@ -118,7 +118,7 @@ def test_films_delete_as_authenticated_user(user_client):
 def test_films_delete_as_staff_user(client, staff):
     client.force_login(staff)
 
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     response = client.delete(reverse("api:films:films-detail", args=[film.pk]))
     assert response.status_code == 204
@@ -167,10 +167,10 @@ def test_films_can_be_filtered_by_person_and_role(client):
 
 def test_films_can_be_filtered_by_genre(client):
     horror, comedy = GenreFactory(name="Horror"), GenreFactory(name="Comedy")
-    scary = FilmFactory(poster=None, genres=[horror])
-    funny = FilmFactory(poster=None, genres=[comedy])
-    both = FilmFactory(poster=None, genres=[horror, comedy])
-    FilmFactory(poster=None)
+    scary = FilmFactory(poster_url=None, genres=[horror])
+    funny = FilmFactory(poster_url=None, genres=[comedy])
+    both = FilmFactory(poster_url=None, genres=[horror, comedy])
+    FilmFactory(poster_url=None)
 
     def film_ids(params):
         response = client.get(reverse("api:films:films-list"), params)
@@ -185,10 +185,10 @@ def test_films_can_be_filtered_by_genre(client):
 
 
 def test_films_have_their_average_review_score(client):
-    reviewed = FilmFactory(poster=None)
+    reviewed = FilmFactory(poster_url=None)
     ReviewFactory(film=reviewed, rating=6)
     ReviewFactory(film=reviewed, rating=9)
-    unreviewed = FilmFactory(poster=None)
+    unreviewed = FilmFactory(poster_url=None)
 
     response = client.get(reverse("api:films:films-list"))
 
@@ -197,7 +197,7 @@ def test_films_have_their_average_review_score(client):
 
 
 def test_listing_films_does_not_query_per_film(client, django_assert_max_num_queries):
-    for film in FilmFactory.create_batch(5, poster=None):
+    for film in FilmFactory.create_batch(5, poster_url=None):
         CreditFactory.create_batch(3, film=film)
         ReviewFactory.create_batch(2, film=film)
 
@@ -216,3 +216,16 @@ def test_browsable_films_page_does_not_list_every_person(client):
 
     assert response.status_code == 200
     assert b"Uncredited Person" not in response.content
+
+
+def test_films_link_to_their_tmdb_poster(client):
+    film = FilmFactory(poster_url="/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg")
+    FilmFactory(poster_url=None)
+
+    response = client.get(reverse("api:films:films-list"))
+
+    posters = {f["id"]: f["posterUrl"] for f in response.json()["results"]}
+    assert posters[film.pk] == (
+        "https://image.tmdb.org/t/p/w500/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg"
+    )
+    assert None in posters.values()

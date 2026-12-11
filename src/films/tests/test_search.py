@@ -13,7 +13,7 @@ def _film(title, votes=None, synopsis="", **kwargs):
         original_title=title,
         synopsis=synopsis,
         vote_count=votes,
-        poster=None,
+        poster_url=None,
         **kwargs,
     )
 

@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 
 from films.models import Credit, Film
@@ -14,9 +15,17 @@ class FilmCreditSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class TmdbImageField(serializers.CharField):
+    """A TMDB image path, written as stored and read as a full URL."""
+
+    def to_representation(self, value):
+        return f"{settings.TMDB_IMAGE_BASE_URL}{value}" if value else None
+
+
 class FilmSerializer(serializers.ModelSerializer):
     """Serializer for the Film model."""
 
+    poster_url = TmdbImageField(allow_blank=True, allow_null=True, required=False)
     credits = FilmCreditSerializer(many=True, read_only=True)
     genres = serializers.SlugRelatedField(many=True, slug_field="name", read_only=True)
     average_score = serializers.FloatField(read_only=True)
@@ -28,7 +37,7 @@ class FilmSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "title",
-            "poster",
+            "poster_url",
             "release_date",
             "duration",
             "synopsis",

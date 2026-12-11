@@ -12,7 +12,7 @@ CHANGELIST_URL = reverse("admin:auth_user_changelist")
 def test_refresh_recommendations_action_refreshes_only_selected_users(admin_client):
     selected = UserFactory(username="selected")
     unselected = UserFactory(username="unselected")
-    old, new = FilmFactory(poster=None), FilmFactory(poster=None)
+    old, new = FilmFactory(poster_url=None), FilmFactory(poster_url=None)
     for user in (selected, unselected):
         user.recommendations.create(film=old, rank=1, strategy="popular")
     # Only `new` qualifies as popular now.

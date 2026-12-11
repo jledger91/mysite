@@ -16,7 +16,7 @@ Role = Credit.Role
 def film(*credits, votes=1000):
     """A film with (person, role) or (person, role, billing_order) credits."""
 
-    film = FilmFactory(poster=None, vote_count=votes)
+    film = FilmFactory(poster_url=None, vote_count=votes)
     for person, role, *order in credits:
         Credit.objects.create(
             film=film, person=person, role=role, billing_order=(order or [None])[0]
