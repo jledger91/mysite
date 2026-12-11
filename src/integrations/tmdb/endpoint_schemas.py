@@ -145,7 +145,7 @@ class TmdbDiscoverFilm(BaseModel):
             "original_title": self.original_title[:200],
             "release_date": self.release_date,
             "synopsis": self.overview,
-            "poster": self.poster_path,
+            "poster_url": self.poster_path,
             "has_synced_with_tmdb": True,
             "popularity": self.popularity,
             "vote_average": self.vote_average,

@@ -11,7 +11,7 @@ pytestmark = pytest.mark.django_db
 
 def film(title, year, **kwargs):
     return FilmFactory(
-        poster=None, title=title, release_date=datetime.date(year, 6, 1), **kwargs
+        poster_url=None, title=title, release_date=datetime.date(year, 6, 1), **kwargs
     )
 
 

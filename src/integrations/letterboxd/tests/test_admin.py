@@ -20,7 +20,7 @@ def test_admin_upload_imports_ratings_for_the_chosen_user(
 ):
     user = UserFactory()
     alien = FilmFactory(
-        poster=None, title="Alien", release_date=datetime.date(1979, 5, 25)
+        poster_url=None, title="Alien", release_date=datetime.date(1979, 5, 25)
     )
     file = SimpleUploadedFile(
         "export.zip", export_zip(ratings_csv(("Alien", "1979", "4")))

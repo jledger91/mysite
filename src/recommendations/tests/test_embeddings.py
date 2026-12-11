@@ -13,9 +13,9 @@ NAME = BagOfWordsEmbedder.name
 
 
 def test_films_without_a_synopsis_are_not_embedded():
-    FilmFactory(poster=None, synopsis="")
-    FilmFactory(poster=None, synopsis=None)
-    with_synopsis = FilmFactory(poster=None)
+    FilmFactory(poster_url=None, synopsis="")
+    FilmFactory(poster_url=None, synopsis=None)
+    with_synopsis = FilmFactory(poster_url=None)
 
     assert embed_all() == 1
     assert list(FilmEmbedding.objects.values_list("film_id", flat=True)) == [
@@ -24,7 +24,7 @@ def test_films_without_a_synopsis_are_not_embedded():
 
 
 def test_unchanged_films_are_not_re_embedded():
-    FilmFactory(poster=None)
+    FilmFactory(poster_url=None)
 
     assert embed_all() == 1
     assert embed_all() == 0
@@ -38,7 +38,7 @@ def test_unchanged_films_are_not_re_embedded():
     ],
 )
 def test_changed_films_are_re_embedded(change):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     embed_all()
 
     change(film)
@@ -49,7 +49,7 @@ def test_changed_films_are_re_embedded(change):
 
 
 def test_genre_changes_re_embed_the_film():
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     embed_all()
 
     film.genres.add(Genre.objects.create(tmdb_id=27, name="Horror"))
@@ -58,7 +58,7 @@ def test_genre_changes_re_embed_the_film():
 
 
 def test_changing_the_embedding_model_re_embeds_everything():
-    FilmFactory(poster=None)
+    FilmFactory(poster_url=None)
     embed_all()
 
     assert films_needing_embeddings("another-model").count() == 1
@@ -66,7 +66,7 @@ def test_changing_the_embedding_model_re_embeds_everything():
 
 def test_film_document_includes_title_year_genres_and_synopsis():
     film = FilmFactory(
-        poster=None,
+        poster_url=None,
         title="Alien",
         release_date="1979-05-25",
         synopsis="In space, no one can hear you scream.",

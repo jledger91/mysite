@@ -20,6 +20,6 @@ class CreditFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Credit
 
-    film = factory.SubFactory(FilmFactory, poster=None)
+    film = factory.SubFactory(FilmFactory, poster_url=None)
     person = factory.SubFactory(PersonFactory)
     role = Credit.Role.ACTOR

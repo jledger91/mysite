@@ -47,7 +47,7 @@ class TestEmbedFilms:
         assert not user.recommendations.exists()
 
     def test_does_not_refresh_when_nothing_changed(self):
-        FilmFactory(poster=None)
+        FilmFactory(poster_url=None)
         flows.embed_films(refresh=False)
 
         with mock.patch.object(flows.refresh_all_recommendations, "delay") as refresh:

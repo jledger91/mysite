@@ -106,9 +106,9 @@ def test_reasons_name_a_second_film_that_contributed_nearly_as_much(catalogue):
 
 def test_users_without_ratings_get_popular_films():
     user = UserFactory()
-    obscure = FilmFactory(poster=None, vote_count=10, vote_average=9.9)
-    good = FilmFactory(poster=None, vote_count=5000, vote_average=8.1)
-    better = FilmFactory(poster=None, vote_count=20000, vote_average=8.7)
+    obscure = FilmFactory(poster_url=None, vote_count=10, vote_average=9.9)
+    good = FilmFactory(poster_url=None, vote_count=5000, vote_average=8.1)
+    better = FilmFactory(poster_url=None, vote_count=20000, vote_average=8.7)
     embed_all()
 
     recs = generate_recommendations(user)
@@ -123,7 +123,7 @@ def test_users_without_ratings_get_popular_films():
 def test_users_who_only_dislike_films_get_popular_films(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=2)
-    popular = FilmFactory(poster=None, vote_count=5000, vote_average=8.0)
+    popular = FilmFactory(poster_url=None, vote_count=5000, vote_average=8.0)
 
     recs = generate_recommendations(user)
 
@@ -134,7 +134,7 @@ def test_popular_films_fill_the_list_after_content_matches(catalogue):
     user = UserFactory()
     ReviewFactory(user=user, film=catalogue["space"][0], rating=9)
     # No synopsis, so never embedded: only the popular recommender finds it.
-    popular = FilmFactory(poster=None, synopsis="", vote_count=5000, vote_average=8)
+    popular = FilmFactory(poster_url=None, synopsis="", vote_count=5000, vote_average=8)
 
     recs = generate_recommendations(user)
 

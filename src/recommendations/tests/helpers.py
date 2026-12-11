@@ -13,7 +13,9 @@ HEIST = "heist robbery vault thief crew safecracker getaway"
 
 
 def make_film(theme: str, title: str, **kwargs):
-    return FilmFactory(poster=None, title=title, synopsis=f"{theme} {title}", **kwargs)
+    return FilmFactory(
+        poster_url=None, title=title, synopsis=f"{theme} {title}", **kwargs
+    )
 
 
 def embed_all() -> int:

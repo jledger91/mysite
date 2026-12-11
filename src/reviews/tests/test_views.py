@@ -7,7 +7,7 @@ pytestmark = pytest.mark.django_db
 
 
 def test_review_get_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film)
 
     response = client.get(reverse("api:reviews:reviews-list"))
@@ -18,7 +18,7 @@ def test_review_get_as_unauthenticated_user(client):
 
 
 def test_reviews_are_listed_latest_first(client):
-    first, second, third = (ReviewFactory(film__poster=None) for _ in range(3))
+    first, second, third = (ReviewFactory(film__poster_url=None) for _ in range(3))
 
     response = client.get(reverse("api:reviews:reviews-list"))
 
@@ -28,7 +28,7 @@ def test_reviews_are_listed_latest_first(client):
 
 def test_review_post_as_unauthenticated_user(client):
     user = UserFactory()
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     review = {"user": user.pk, "film": film.pk, "rating": 10, "review": "Thumbs up."}
 
@@ -37,7 +37,7 @@ def test_review_post_as_unauthenticated_user(client):
 
 
 def test_review_post_for_newly_reviewed_film_as_authenticated_user(user_client, user):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     review = {"user": user.pk, "film": film.pk, "rating": 10, "review": "Thumbs up."}
 
@@ -46,7 +46,7 @@ def test_review_post_for_newly_reviewed_film_as_authenticated_user(user_client, 
 
 
 def test_review_post_with_only_a_rating(user_client, user):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
 
     response = user_client.post(
         reverse("api:reviews:reviews-list"),
@@ -59,7 +59,7 @@ def test_review_post_with_only_a_rating(user_client, user):
 def test_review_post_for_previously_reviewed_film_as_authenticated_user(
     user_client, user
 ):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     ReviewFactory(user=user, film=film)
 
     new_review = {
@@ -74,7 +74,7 @@ def test_review_post_for_previously_reviewed_film_as_authenticated_user(
 
 
 def test_review_patch_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film)
 
     review_edit = {
@@ -90,7 +90,7 @@ def test_review_patch_as_unauthenticated_user(client):
 
 
 def test_review_patch_as_reviewer(user_client, user):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film, user=user)
 
     review_edit = {
@@ -108,7 +108,7 @@ def test_review_patch_as_reviewer(user_client, user):
 def test_review_patch_as_staff_user(client, staff):
     client.force_login(staff)
 
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film)
 
     review_edit = {
@@ -124,7 +124,7 @@ def test_review_patch_as_staff_user(client, staff):
 
 
 def test_review_delete_as_unauthenticated_user(client):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film)
 
     response = client.delete(reverse("api:reviews:reviews-detail", args=[review.pk]))
@@ -132,7 +132,7 @@ def test_review_delete_as_unauthenticated_user(client):
 
 
 def test_review_delete_as_reviewer(user_client, user):
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film, user=user)
 
     response = user_client.delete(
@@ -144,7 +144,7 @@ def test_review_delete_as_reviewer(user_client, user):
 def test_review_delete_as_staff_user(client, staff):
     client.force_login(staff)
 
-    film = FilmFactory(poster=None)
+    film = FilmFactory(poster_url=None)
     review = ReviewFactory(film=film)
 
     response = client.delete(reverse("api:reviews:reviews-detail", args=[review.pk]))

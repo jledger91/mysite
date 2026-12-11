@@ -31,7 +31,7 @@ class Film(models.Model):
 
     title = models.CharField(max_length=200, null=False)
     original_title = models.CharField(max_length=200, null=True, blank=True)
-    poster = models.ImageField(upload_to="posters/", null=True, blank=True)
+    poster_url = models.CharField(max_length=100, null=True, blank=True)
     release_date = models.DateField(null=True, blank=True)
     duration = models.DurationField(null=True, blank=True)
     synopsis = models.TextField(null=True, blank=True)

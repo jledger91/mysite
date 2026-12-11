@@ -216,6 +216,8 @@ LOGIN_REDIRECT_URL = "/"
 # TMDB
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
 TMDB_READ_ACCESS_TOKEN = os.environ.get("TMDB_READ_ACCESS_TOKEN")
+# Films' poster_url paths are appended to this; w500 is 500px wide.
+TMDB_IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500"
 
 
 # Recommendations

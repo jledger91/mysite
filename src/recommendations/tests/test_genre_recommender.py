@@ -19,7 +19,7 @@ def genres(db):
 
 
 def film(*genres, votes=1000, rating=7.0):
-    film = FilmFactory(poster=None, vote_count=votes, vote_average=rating)
+    film = FilmFactory(poster_url=None, vote_count=votes, vote_average=rating)
     film.genres.set(genres)
     return film
 
